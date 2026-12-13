@@ -1,0 +1,432 @@
+AGENT.txt
+
+Guidance for AI agents working in this repository. Read this file fully before making
+changes.
+
+This file is the source of truth for product behavior. If a task contradicts it, stop and
+flag the contradiction rather than inventing behavior.
+
+
+1. WHAT THIS IS
+---------------
+
+An online examination platform. Teachers create courses and MCQ exams; SuperAdmins oversee
+teachers and control exam timing; SystemAdmins maintain auth and platform infrastructure;
+students sit timed, proctored exams and view published results. There is also a past-exam
+practice bank, a printable student verification document, and a downloadable results export.
+
+Web-only. A native phone app is planned for 3.0.0. Do not add native-app code, abstractions
+for a mobile client, or platform-specific shims. Assume a browser client with local storage.
+
+
+2. STACK
+--------
+
+Fill these in before any agent work begins.
+
+    Language / runtime:
+    Frontend framework:
+    Backend framework:
+    Database:
+    Auth: Google social login via WorkOS
+    Test runner:
+    Package manager:
+    Hosting / deploy:
+    API style (REST / tRPC / GraphQL):
+
+
+3. REPOSITORY LAYOUT AND OWNERSHIP
+----------------------------------
+
+Fill in the real paths. Two teams of agents work here.
+
+    /frontend   browser client. Owned by the frontend agent.
+    /backend    API, persistence, jobs. Owned by the backend agent.
+    /shared     types and API schemas used by both. Jointly owned.
+
+The frontend agent owns everything under /frontend. The backend agent owns everything under
+/backend.
+
+Cross-reading is allowed and encouraged: the frontend agent may read backend route
+definitions, serializers, and schema; the backend agent may read the frontend API client and
+types. Neither agent modifies files outside its own directory without flagging it first.
+Changes to /shared require a note in the PR describing the effect on both sides.
+
+
+4. COMMANDS
+-----------
+
+Replace with actual commands. Agents must not guess commands.
+
+Frontend:
+
+    Install deps:
+    Dev server:
+    All tests:
+    Single test file:
+    Lint:
+    Format:
+    Typecheck:
+    Build:
+
+Backend:
+
+    Install deps:
+    Dev server:
+    All tests:
+    Single test file:
+    Lint:
+    Format:
+    Typecheck:
+    Migrations (create / apply):
+
+Never invent a command. If a needed command is absent above, ask.
+
+
+5. DOMAIN MODEL
+---------------
+
+Names may follow the real schema, but every entity below must exist in some form. This
+section is shared by both agents.
+
+    User            id, email, google_sub, role, status (pending/active/disabled), created_at
+    Course          id, teacher_id, title, description
+    Exam            id, course_id, title, duration_minutes, scheduled_start, scheduled_end,
+                    status, exam_code_hash, reentry_code_hash, published_at
+    Question        id, exam_id, order, prompt, options, correct_option, points
+    ExamAttempt     id, exam_id, student_id, started_at, submitted_at, status,
+                    re_entry_count, lapsed_at
+    Answer          id, attempt_id, question_id, selected_option, first_answered_at,
+                    last_changed_at, time_on_task_ms, flagged
+    AwayEvent       id, attempt_id, type, started_at, ended_at, resumed_at
+    AuditEvent      id, actor_id, action, target_type, target_id, metadata, created_at
+    Dispute         id, attempt_id, question_id (nullable), student_id, status, thread
+    VerificationDoc id, student_id, token, issued_at
+
+Question types: MCQ only. Do not add free-text, essay, or file-upload questions.
+
+
+6. ROLES AND PERMISSIONS
+------------------------
+
+Exactly four roles. SuperAdmin is a superset of Teacher. SystemAdmin is orthogonal
+maintenance. SystemAdmin must never receive application-level access to exam content.
+
+    Capability                                Student  Teacher    SuperAdmin  SystemAdmin
+    Register (Google/WorkOS)                  yes      yes        no          no
+    Approve teacher registrations             no       no         yes         no
+    Create course                             no       own        yes         no
+    Create/edit exam and questions (draft)    no       own        yes         no
+    Set exam duration at creation             no       own        yes         no
+    View or set the re-entry code             no       own exams  all         no
+    Start an exam                             no       no         yes         no
+    End or force-submit an exam               no       no         yes         no
+    Extend exam time mid-exam                 no       no         yes (audit) no
+    View all courses and students             no       own only   all         no
+    Review, correct, republish results        no       own exams  yes         no
+    Export results to .xlsx                   no       own exams  all         no
+    Take exam                                 yes      no         no          no
+    Practice bank                             yes      no         no          no
+    Flag a question mid-exam                  yes      no         no          no
+    Open or respond to a dispute              yes      respond    mediate     no
+    Issue exam code                           no       no         yes         no
+    Issue or rotate platform code and lock    no       no         no          yes
+    Manage auth, accounts, sessions           no       no         no          yes
+    See exam questions or student answers     own      own exams  yes         never
+
+"Exam supervisor" in the product notes refers to SuperAdmin.
+
+
+7. CODES AND SECRETS
+--------------------
+
+Four distinct things. Do not collapse them, do not reuse one for another.
+
+1. Platform code and platform lock
+   Owned by SystemAdmin. Gates the platform itself (lockdown, maintenance). Never exposed
+   to teachers or students.
+
+2. Exam code
+   Issued by SuperAdmin, one per exam. Students are given this before the exam and type it
+   to begin their attempt. This is the code students "start with."
+
+3. Re-entry code
+   A separate secret, one per exam, known only to the teacher who owns the exam and to the
+   SuperAdmin. It is never given to students in advance and is never shown on any
+   student-facing page.
+
+   Required only when a student leaves the platform before submitting and comes back. The
+   student must obtain it from the teacher or the SuperAdmin to resume. Without it, the
+   attempt stays locked.
+
+   Rules:
+   - Stored hashed, like all other codes.
+   - Never returned by any student-scoped API response, never in a client bundle, never in
+     logs, never in fixtures.
+   - Viewable only on authenticated teacher and SuperAdmin pages, and only for exams the
+     actor owns or oversees.
+   - Rotatable. Rotation invalidates the previous value immediately.
+   - Rate-limit re-entry attempts and lock further attempts after a configured number of
+     failures. Log every failure.
+
+4. Attempt resumption token
+   Not a human-entered code. On successful re-entry code validation the server issues a
+   short-lived token that authorizes resumption of that specific attempt. The client holds
+   it in memory only.
+
+
+8. EXAM LIFECYCLE
+-----------------
+
+    draft -> scheduled -> armed -> live -> ended -> review -> published -> archived
+
+    draft      Teacher writes questions and sets duration. Not visible to students.
+    scheduled  Has a start and end window. Still not visible.
+    armed      SuperAdmin has reviewed; waiting for the explicit Start click.
+    live       Started by a SuperAdmin clicking Start. Nothing auto-starts. Ever.
+    ended      All active attempts force-submitted. Re-entry now reports "exam over."
+    review     Teacher inspects results, may correct an erroneous question or answer key.
+    published  Results visible in the student portal.
+    archived   Enters the past-exam bank for practice.
+
+CORRECTIONS DURING REVIEW
+
+When a teacher corrects a question or its answer key during review:
+
+1. The correction applies to the question of interest for all students who have taken the
+   exam.
+2. The system re-grades every affected attempt for that question and recomputes totals.
+   This overwrites previously computed scores.
+3. Each correction writes an AuditEvent recording actor, exam, question, old key, new key,
+   and the number of attempts re-graded.
+4. If results were already published, updated scores become visible and the teacher
+   dashboard marks the affected attempts as re-graded.
+
+A correction is never applied to a single student.
+
+TIMING DECISIONS
+
+- An exam never starts on schedule. Only an explicit SuperAdmin Start action moves it to
+  live.
+- A student who joins late gets their remaining time clipped to the scheduled end of the
+  exam. The clipped duration is shown before they begin. Total attempt time never exceeds
+  the exam window plus any granted extension.
+- Time extensions apply to the whole cohort, never to an individual. Each extension writes
+  an AuditEvent with actor, exam, seconds added, and reason, and shifts the effective end
+  time for all active and future attempts.
+
+
+9. INVARIANTS
+-------------
+
+Non-negotiable for both agents. Breaking one is a bug even if tests pass.
+
+1.  No exam ever starts automatically. No cron, no scheduled job, no "starts_at has
+    passed" trigger.
+2.  The server is authoritative for time, answer state, and every timestamp. Client clocks
+    are display-only.
+3.  Every answer mutation is persisted server-side immediately. The client cache is a
+    fallback for network loss, never the system of record. Each mutation updates
+    last_changed_at. Clients cannot forge timestamps.
+4.  One active attempt per student per exam. Concurrent sessions are blocked and recorded
+    as an away event. No silent session takeover.
+5.  Time extensions apply to the whole cohort only, and are always audited.
+6.  Students cannot see results before published.
+7.  The practice bank only serves archived exams. Never serve a live, armed, or scheduled
+    exam as practice.
+8.  SystemAdmin has no route, query, or UI that exposes exam questions, answer keys, or
+    student answers.
+9.  Every SuperAdmin or SystemAdmin override is audit-logged: start, end, time extension,
+    code rotation, platform lock, account disable, result correction. Append-only, never
+    editable.
+10. Codes are never logged, never returned in plaintext responses, never committed.
+11. Disputes are append-only between teacher and student. Resolved threads are locked, not
+    rewritten.
+12. Exam end force-submits all active attempts.
+13. Question corrections re-grade all affected attempts and are audited. Never
+    single-student.
+14. The exam code starts an attempt. The re-entry code resumes a lapsed attempt. They are
+    different secrets with different holders and must never be interchangeable.
+15. A lapsed attempt cannot be resumed without a valid re-entry code, regardless of whether
+    the student still remembers the exam code, and regardless of session validity.
+16. The re-entry code is never disclosed to a student by the system. Only a teacher or
+    SuperAdmin can read it, and only to relay it manually.
+
+
+10. BACKEND AGENT RESPONSIBILITIES
+----------------------------------
+
+OWNED SURFACE
+
+- Authentication and sessions via Google / WorkOS. No second auth path.
+- Server-side authorization on every route. Never trust a hidden UI element.
+- Exam state machine transitions and all guards between states.
+- Exam code, re-entry code, and platform code generation, hashing, validation, rotation.
+- Persistent storage of attempts, answers, time-on-task, flags, away events.
+- Server-authoritative timing: attempt start time, effective end time, remaining time,
+  submission.
+- Autosave endpoint and idempotent answer mutation.
+- Away event recording, attempt lapse marking, and re-entry validation.
+- Grading, re-grading, result publication.
+- .xlsx export generation.
+- Verification document token generation and signed verification URL.
+- Practice bank queries.
+- Append-only audit log.
+
+RE-ENTRY VALIDATION
+
+- On away detection or reconnect for a lapsed attempt, the server marks the attempt as
+  requiring re-entry. While in that state, every attempt-scoped endpoint except the
+  re-entry endpoint returns a reentry_required error and no exam content.
+- The re-entry endpoint accepts the candidate code, compares against the exam's hashed
+  re-entry code, rate-limits failures, and on success returns a short-lived resumption
+  token plus fresh server_time and remaining time.
+- Every attempt, success, and failure writes an AuditEvent. Do not log the submitted code
+  value.
+- The re-entry endpoint must not accept the exam code, the platform code, or a session
+  cookie alone.
+
+API CONVENTIONS
+
+- Return server_time with every attempt-scoped response. The frontend derives its countdown
+  from this.
+- Answer mutations must be idempotent and carry a client-supplied mutation id, so retries
+  after network loss cannot duplicate or reorder state.
+- Use one consistent error envelope across all routes, with a stable machine-readable code,
+  a human message, and optional field-level detail. The frontend depends on the codes, not
+  the messages.
+- Codes, answer keys, and PII never appear in logs. Redact at the serializer boundary, not
+  the call site.
+- Authorization and state failures must be distinguishable by error code: unauthorized,
+  forbidden, wrong_state, exam_ended, attempt_locked, reentry_required,
+  reentry_code_invalid, reentry_rate_limited.
+- Long-running operations (export, bulk re-grade) should report progress or be safely
+  retryable.
+
+TIMING AUTHORITY
+
+The backend computes remaining time and decides when an attempt is over. The frontend may
+warn; it may not decide. Force-submission on exam end is a backend action.
+
+TESTING FOCUS
+
+Grading and re-grading, time extension math, attempt lifecycle transitions, authorization
+per role, code hashing and rotation, re-entry validation and rate limiting, idempotency of
+answer mutations, practice bank exclusion of non-archived exams, audit event emission.
+
+
+11. FRONTEND AGENT RESPONSIBILITIES
+-----------------------------------
+
+OWNED SURFACE
+
+- All pages, routes, and UI states.
+- Landing page linking to Exam entry, Register (if new), and Student Portal.
+- Student exam-taking interface: question navigation, answer selection and clearing,
+  per-question flagging, review-before-submit.
+- Countdown display derived from server time.
+- Re-entry screen after an away event.
+- Client cache and optimistic updates with reconciliation against the server.
+- Teacher dashboard: score distribution, per-question stats, time-on-task, flagged away
+  events. Numbers are required; charts are a nice-to-have.
+- Teacher and SuperAdmin view of the exam's re-entry code, on the protected page only.
+- Practice mode entry and instant or on-completion feedback.
+- Student portal: results, past attempts, practice bank, disputes.
+- Printable verification document view and print stylesheet.
+- Export trigger for .xlsx.
+- Loading, empty, and error states for every view. Accessibility is not optional.
+
+CLIENT BEHAVIOR RULES
+
+- The client never computes authoritative state. It renders what the server returns and
+  re-syncs on reconnect.
+- Optimistic answer updates must reconcile with the server response and roll back visibly
+  on rejection.
+- Every visible timer is derived from the last server_time plus elapsed local time, and
+  re-anchored on each server response.
+- Away detection is a client-side signal: tab switch, window blur, page visibility change,
+  unload. Report each to the backend as an away event. The client does not decide the
+  consequence.
+- On resume after an away event, the client must render the re-entry screen and must not
+  render any exam content or cached answer state until the backend accepts the re-entry
+  code and returns a resumption token.
+- The re-entry screen is a plain code field. Do not prefill it, do not remember it, do not
+  place it in local storage, do not offer a "remember me," and clear the field on submit.
+  The exam code the student used to start must never be suggested as a candidate.
+- Handle invalid and rate-limited responses with distinct, honest messages. Do not reveal
+  the correct code or any hint about its format beyond what is configured.
+- Never store exam codes, re-entry codes, answer keys, or other students' data in local
+  storage.
+- The client cache holds only the current student's own in-progress answers and flags, and
+  is cleared on submit and on lapse.
+
+INTEGRATION HABITS
+
+- Read backend route definitions and serializers to stay aligned; do not duplicate business
+  rules in the client.
+- Treat backend error codes as the source of truth for user-facing messaging.
+- Do not hardcode durations, role checks, or state names. Read them from the API.
+
+
+12. INTEGRATION CONTRACT
+------------------------
+
+Shared rules that keep the two sides compatible.
+
+- The backend is the only writer of authoritative state. The frontend is the only writer of
+  presentation state.
+- Any change to an endpoint shape, field name, enum value, or error code is announced in
+  the PR and updated in /shared.
+- The state machine values in section 8 are a contract. Neither side invents new states.
+- The frontend may run against a mocked API, but the mock must follow the real schemas in
+  /shared, not ad-hoc shapes.
+- Failure modes both sides must handle: network loss during an answer mutation, server
+  rejection of a stale answer, exam ended while the student is mid-answer, re-entry
+  required mid-attempt, invalid re-entry code, rate-limited re-entry, extension applied
+  mid-attempt.
+- Neither side implements a feature that belongs to the other. If a rule needs enforcement,
+  the backend enforces it; the frontend only surfaces it.
+
+
+13. CONVENTIONS
+---------------
+
+- Follow the nearest similar existing file before inventing a pattern.
+- Authorization and business rules live in one place on the backend, not duplicated into
+  the client.
+- Schema changes require a migration. Never edit a shipped migration.
+- Do not add a dependency without asking. Do not add a dependency for something the
+  standard library or an existing dependency already covers.
+- Prefer explicit, typed contracts over loose objects across the API boundary.
+- Comments explain why, not what.
+
+
+14. DO NOT
+----------
+
+- Do not implement auto-start of exams, in any form.
+- Do not add non-MCQ question types.
+- Do not give SystemAdmin exam-content access.
+- Do not allow per-student time extensions.
+- Do not apply a question correction to a single student.
+- Do not implement mobile or native code (deferred to 3.0.0).
+- Do not expose the practice bank to non-archived exams.
+- Do not log, return, or commit exam codes, re-entry codes, or platform codes.
+- Do not accept the exam code as a re-entry code, or the reverse.
+- Do not show, hint at, or transmit the re-entry code to a student in any system surface.
+- Do not add a second auth path.
+- Do not let the client decide when an attempt ends.
+- Do not silently resolve a product contradiction; flag it.
+
+
+15. BEFORE OPENING A PR
+-----------------------
+
+- Full test suite passes; lint and typecheck clean on the side you touched.
+- New or changed behavior has tests, especially anything touching section 9.
+- Authorization is checked server-side for every new route.
+- Every admin or SuperAdmin action writes an AuditEvent.
+- No secrets, codes, or PII in logs, fixtures, or committed files.
+- Migrations included if the schema changed.
+- Changes to /shared are noted with their effect on both frontend and backend.
+- PR description states which invariants in section 9 the change touches.
