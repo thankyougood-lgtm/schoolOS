@@ -33,6 +33,8 @@ export const DEMO_LOGIN_ACCOUNTS: User[] = [
   ...DEMO_TEACHERS,
   ...DEMO_SUPER_ADMINS,
   ...DEMO_SYS_ADMINS,
+  { id: 'STU-1001', name: 'Abebe K.', email: 'abebe.k@schoolos.edu', phone: '+251 911 000 201', role: 'student', accountStatus: 'active', createdAt: daysAgo(50) },
+  { id: 'STU-1002', name: 'Hana T.', email: 'hana.t@schoolos.edu', phone: '+251 911 000 202', role: 'student', accountStatus: 'active', createdAt: daysAgo(50) },
 ];
 
 const EXTRA_SEED_USERS: User[] = [

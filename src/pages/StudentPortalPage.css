@@ -268,3 +268,230 @@
   .sp-page { padding: var(--space-4) var(--space-3); }
   .sp-header { align-items: flex-start; }
 }
+
+/* --- Online Exam cards --- */
+.oe-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.oe-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.oe-course {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.oe-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.oe-meta-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.oe-meta-value {
+  font-size: 13px;
+  font-weight: 600;
+}
+.oe-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.oe-code-box {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .oe-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- Student Exam Bank --- */
+.sp-bank-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.sp-bank-questions {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sp-bank-question {
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--border);
+}
+.sp-bank-question:last-child { border-bottom: 0; }
+.sp-bank-prompt {
+  font-weight: 600;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.sp-bank-opts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.sp-bank-opts li {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+.sp-bank-opts li.is-correct {
+  color: var(--success);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+}
+
+/* --- Online Exam cards --- */
+.oe-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.oe-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.oe-course {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.oe-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.oe-meta-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.oe-meta-value {
+  font-size: 13px;
+  font-weight: 600;
+}
+.oe-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.oe-code-box {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .oe-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- Student Exam Bank --- */
+.sp-bank-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.sp-bank-questions {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sp-bank-question {
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--border);
+}
+.sp-bank-question:last-child { border-bottom: 0; }
+.sp-bank-prompt {
+  font-weight: 600;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.sp-bank-opts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.sp-bank-opts li {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+.sp-bank-opts li.is-correct {
+  color: var(--success);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+}
+
+/* --- Header right group (identity + Sign Out) --- */
+.sp-header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .sp-header-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

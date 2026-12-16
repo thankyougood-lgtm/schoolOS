@@ -20,6 +20,7 @@ export interface TeacherExam {
   scheduledStart: string;
   scheduledEnd: string;
   effectiveEndAt?: string;
+  startedAt?: string;
   examCode?: string;
   status: ExamStatus;
   questions: Question[];

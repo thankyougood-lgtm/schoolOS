@@ -59,7 +59,7 @@ export default function ReleaseExamsSection() {
       const code = generateExamCode();
       const next = all.map((e) =>
         e.id === exam.id
-          ? { ...e, status: 'live' as ExamStatus, examCode: code, updatedAt: now }
+          ? { ...e, status: 'live' as ExamStatus, examCode: code, startedAt: now, updatedAt: now }
           : e,
       );
       saveAllExams(next);

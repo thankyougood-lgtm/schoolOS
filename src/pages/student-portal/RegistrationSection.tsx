@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Icon } from '../../components/ui/Icon';
 import { useAuth } from '../../lib/useAuth';
+import { loadUser } from '../../data/auth';
 import './RegistrationSection.css';
 
 interface RegistrationSubmission {
@@ -18,19 +20,55 @@ interface RegistrationSubmission {
   status: 'pending' | 'approved';
 }
 
-const REG_KEY = 'chschool-registration';
+const REG_KEY_PREFIX = 'chschool-registration-';
+const LEGACY_REG_KEY = 'chschool-registration';
 
-function loadSubmission(): RegistrationSubmission | null {
-  try {
-    const raw = localStorage.getItem(REG_KEY);
-    return raw ? (JSON.parse(raw) as RegistrationSubmission) : null;
-  } catch {
-    return null;
-  }
+function userRegKey(userId: string): string {
+  return `${REG_KEY_PREFIX}${userId}`;
 }
 
-function saveSubmission(s: RegistrationSubmission) {
-  localStorage.setItem(REG_KEY, JSON.stringify(s));
+function loadSubmission(userId: string | undefined): RegistrationSubmission | null {
+  if (!userId) return null;
+
+  const key = userRegKey(userId);
+  const raw = localStorage.getItem(key);
+  if (raw) {
+    try {
+      return JSON.parse(raw) as RegistrationSubmission;
+    } catch {
+      return null;
+    }
+  }
+
+  const legacy = localStorage.getItem(LEGACY_REG_KEY);
+  if (legacy) {
+    try {
+      const parsed = JSON.parse(legacy) as RegistrationSubmission;
+      const session = loadUser();
+      if (
+        session &&
+        parsed.email &&
+        session.email &&
+        parsed.email.toLowerCase() === session.email.toLowerCase()
+      ) {
+        localStorage.setItem(key, legacy);
+        localStorage.removeItem(LEGACY_REG_KEY);
+        return parsed;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return null;
+}
+
+function saveSubmission(userId: string, s: RegistrationSubmission): void {
+  localStorage.setItem(userRegKey(userId), JSON.stringify(s));
+}
+
+function clearSubmission(userId: string): void {
+  localStorage.removeItem(userRegKey(userId));
 }
 
 function generateStudentId() {
@@ -83,10 +121,32 @@ function validate(form: FormData): Errors {
 
 const GRADES = ['Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
 
+const DOWNLOAD_STYLES = `
+  body { font-family: Inter, system-ui, sans-serif; padding: 24px; color: #0b1f3a; background: #fff; }
+  .reg-verification { border: 2px solid #0b5cff; border-radius: 12px; padding: 28px; max-width: 720px; margin: 0 auto; }
+  .reg-verification__head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; border-bottom: 2px solid #d9e2ec; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+  .reg-verification__brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .reg-verification__seal { width: 40px; height: 40px; border-radius: 50%; background: #0b5cff; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; }
+  .reg-verification__title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #5b6b82; margin: 0; }
+  .reg-verification__status { display: inline-flex; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; border: 1px solid currentColor; }
+  .reg-verification__status--pending { color: #d97706; }
+  .reg-verification__status--approved { color: #16a34a; }
+  .reg-verification__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin-bottom: 20px; }
+  .reg-verification__field { display: flex; flex-direction: column; gap: 2px; }
+  .reg-verification__label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #5b6b82; }
+  .reg-verification__value { font-size: 14px; font-weight: 600; }
+  .reg-verification__token { padding: 16px; background: #f7f9fc; border: 1px dashed #d9e2ec; border-radius: 8px; text-align: center; margin-bottom: 16px; }
+  .reg-verification__token-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #5b6b82; margin-bottom: 4px; }
+  .reg-verification__token-value { font-family: ui-monospace, monospace; font-size: 20px; font-weight: 700; letter-spacing: 0.04em; color: #0b5cff; }
+  .reg-verification__note { font-size: 12px; color: #5b6b82; text-align: center; padding-top: 16px; border-top: 1px solid #d9e2ec; margin: 0; }
+`;
+
 export default function RegistrationSection() {
   const { user } = useAuth();
+  const userId = user?.id ?? '';
+
   const [submission, setSubmission] = useState<RegistrationSubmission | null>(
-    () => loadSubmission(),
+    () => loadSubmission(userId),
   );
   const [form, setForm] = useState<FormData>(() => ({
     fullName: '',
@@ -101,6 +161,25 @@ export default function RegistrationSection() {
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
+  const [showFull, setShowFull] = useState(false);
+  const docRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setSubmission(loadSubmission(userId));
+    setJustSubmitted(false);
+    setShowFull(false);
+    setErrors({});
+    setForm({
+      fullName: '',
+      email: user?.email ?? '',
+      phone: '',
+      dob: '',
+      grade: '',
+      guardianName: '',
+      guardianPhone: '',
+      terms: false,
+    });
+  }, [userId, user?.email]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -109,6 +188,7 @@ export default function RegistrationSection() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!userId) return;
     const errs = validate(form);
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
@@ -117,7 +197,7 @@ export default function RegistrationSection() {
     setSubmitting(true);
     try {
       // TODO: POST /api/student/registration
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 300));
       const next: RegistrationSubmission = {
         studentId: generateStudentId(),
         fullName: form.fullName.trim(),
@@ -131,16 +211,17 @@ export default function RegistrationSection() {
         submittedAt: new Date().toISOString(),
         status: 'pending',
       };
-      saveSubmission(next);
+      saveSubmission(userId, next);
       setSubmission(next);
       setJustSubmitted(true);
+      setShowFull(false);
     } finally {
       setSubmitting(false);
     }
   }
 
   function registerAnother() {
-    localStorage.removeItem(REG_KEY);
+    if (userId) clearSubmission(userId);
     setSubmission(null);
     setForm({
       fullName: '',
@@ -154,18 +235,44 @@ export default function RegistrationSection() {
     });
     setErrors({});
     setJustSubmitted(false);
+    setShowFull(false);
   }
 
   function handlePrint() {
     window.print();
   }
 
+  function handleDownload() {
+    const docEl = docRef.current;
+    if (!docEl || !submission) return;
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Verification - ${submission.studentId}</title>
+<style>${DOWNLOAD_STYLES}</style>
+</head>
+<body>
+${docEl.outerHTML}
+</body>
+</html>`;
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `verification-${submission.studentId}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   if (submission) {
     return (
-      <div className="sp-section">
-        <div className="sp-section-head">
-          <h2>Registration</h2>
-          <div className="sp-head-actions no-print">
+      <div className="reg-pro">
+        <div className="reg-pro__bar">
+          <span className="reg-pro__bar-title">Registration</span>
+          <div className="no-print">
             <Button variant="ghost" size="sm" onClick={registerAnother}>
               Register another
             </Button>
@@ -173,58 +280,113 @@ export default function RegistrationSection() {
         </div>
 
         {justSubmitted && (
-          <div className="reg-success-banner" role="status">
-            Registration submitted successfully — your verification document is
-            ready below.
+          <div className="reg-pro__status" role="status">
+            Pending approval — verification card ready
           </div>
         )}
 
-        <div className="reg-verification">
-          <div className="reg-verification__head">
+        <div className="reg-compact-card">
+          <div className="reg-compact-corner no-print">
+            <Button size="sm" variant="outline" onClick={handleDownload}>
+              <Icon name="file-text" />
+              Download
+            </Button>
+            <Button size="sm" onClick={handlePrint}>
+              <Icon name="check" />
+              Print
+            </Button>
+          </div>
+
+          <div className="reg-compact-head">
             <div className="reg-verification__brand">
-              <span className="reg-verification__seal" aria-hidden="true">
-                SOS
-              </span>
+              <span className="reg-verification__seal" aria-hidden="true">SOS</span>
               <div>
                 <div>schoolOS</div>
-                <p className="reg-verification__title">
-                  Student Verification Document
-                </p>
+                <p className="reg-verification__title">Verification Card</p>
               </div>
             </div>
             <span
               className={`reg-verification__status reg-verification__status--${submission.status}`}
             >
-              {submission.status === 'approved'
-                ? 'Verified'
-                : 'Pending Approval'}
+              {submission.status === 'approved' ? 'Verified' : 'Approval Pending'}
+            </span>
+          </div>
+
+          <div className="reg-compact-grid">
+            <div className="reg-verification__field">
+              <span className="reg-verification__label">Name</span>
+              <span className="reg-verification__value">{submission.fullName}</span>
+            </div>
+            <div className="reg-verification__field">
+              <span className="reg-verification__label">Student ID</span>
+              <span className="reg-verification__value">{submission.studentId}</span>
+            </div>
+            <div className="reg-verification__field">
+              <span className="reg-verification__label">Grade</span>
+              <span className="reg-verification__value">{submission.grade}</span>
+            </div>
+            <div className="reg-verification__field">
+              <span className="reg-verification__label">Token</span>
+              <span
+                className="reg-verification__value"
+                style={{ fontFamily: 'var(--font-mono)' }}
+              >
+                {submission.verificationToken}
+              </span>
+            </div>
+          </div>
+
+          <div className="reg-compact-foot">
+            Submitted {new Date(submission.submittedAt).toLocaleString()}
+          </div>
+        </div>
+
+        <div className="no-print" style={{ textAlign: 'center' }}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setShowFull((v) => !v)}
+            aria-expanded={showFull}
+          >
+            {showFull ? 'Hide full document' : 'View full document'}
+          </Button>
+        </div>
+
+        <div
+          ref={docRef}
+          className={`reg-verification ${showFull ? '' : 'reg-verification--hidden'}`}
+        >
+          <div className="reg-verification__head">
+            <div className="reg-verification__brand">
+              <span className="reg-verification__seal" aria-hidden="true">SOS</span>
+              <div>
+                <div>schoolOS</div>
+                <p className="reg-verification__title">Student Verification Document</p>
+              </div>
+            </div>
+            <span
+              className={`reg-verification__status reg-verification__status--${submission.status}`}
+            >
+              {submission.status === 'approved' ? 'Verified' : 'Pending Approval'}
             </span>
           </div>
 
           <div className="reg-verification__grid">
             <div className="reg-verification__field">
               <span className="reg-verification__label">Student ID</span>
-              <span className="reg-verification__value">
-                {submission.studentId}
-              </span>
+              <span className="reg-verification__value">{submission.studentId}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Full name</span>
-              <span className="reg-verification__value">
-                {submission.fullName}
-              </span>
+              <span className="reg-verification__value">{submission.fullName}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Email</span>
-              <span className="reg-verification__value">
-                {submission.email}
-              </span>
+              <span className="reg-verification__value">{submission.email}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Phone</span>
-              <span className="reg-verification__value">
-                {submission.phone}
-              </span>
+              <span className="reg-verification__value">{submission.phone}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Date of birth</span>
@@ -234,21 +396,15 @@ export default function RegistrationSection() {
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Grade</span>
-              <span className="reg-verification__value">
-                {submission.grade}
-              </span>
+              <span className="reg-verification__value">{submission.grade}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Guardian</span>
-              <span className="reg-verification__value">
-                {submission.guardianName}
-              </span>
+              <span className="reg-verification__value">{submission.guardianName}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Guardian phone</span>
-              <span className="reg-verification__value">
-                {submission.guardianPhone}
-              </span>
+              <span className="reg-verification__value">{submission.guardianPhone}</span>
             </div>
             <div className="reg-verification__field">
               <span className="reg-verification__label">Submitted</span>
@@ -259,243 +415,143 @@ export default function RegistrationSection() {
           </div>
 
           <div className="reg-verification__token">
-            <div className="reg-verification__token-label">
-              Verification token
-            </div>
+            <div className="reg-verification__token-label">Verification token</div>
             <div className="reg-verification__token-value">
               {submission.verificationToken}
             </div>
           </div>
 
           <p className="reg-verification__note">
-            This document certifies that the student above has submitted their
-            registration. Present it to your teacher or school administrator
-            for approval.
+            This document certifies that the student above has submitted their registration.
           </p>
-
-          <div className="reg-verification__actions no-print">
-            <Button size="sm" onClick={handlePrint}>
-              Print
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled
-              title="Coming soon — backend not connected"
-            >
-              Download PDF <span className="badge-soon">soon</span>
-            </Button>
-          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="sp-section">
-      <div className="sp-section-head">
-        <h2>Registration</h2>
+    <div className="reg-pro">
+      <div className="reg-pro__bar">
+        <span className="reg-pro__bar-title">Registration</span>
       </div>
 
-      <Card>
-        <h3 className="sp-card-title">How to Register</h3>
-        <ol className="reg-steps">
-          <li>
-            <strong>Fill in your details</strong> — name, email, phone, date of
-            birth.
-          </li>
-          <li>
-            <strong>Select your grade</strong> and add your guardian’s contact.
-          </li>
-          <li>
-            <strong>Accept the terms</strong> and submit the form.
-          </li>
-          <li>
-            <strong>Get your verification document</strong> — with your student
-            ID and verification token. Print it or show it to your teacher for
-            approval.
-          </li>
-        </ol>
-      </Card>
-
-      <Card>
-        <h3 className="sp-card-title">Registration Form</h3>
-        <form className="reg-form" onSubmit={handleSubmit} noValidate>
-          <div className="reg-form-grid">
-            <div className="form-field form-field--full">
-              <label htmlFor="reg-fullName">Full name</label>
+      <Card className="reg-pro__card">
+        <form className="reg-pro__form" onSubmit={handleSubmit} noValidate>
+          <div className="reg-pro__grid">
+            <div className="reg-pro__field">
               <input
-                id="reg-fullName"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.fullName}
                 onChange={(e) => update('fullName', e.target.value)}
+                placeholder="Full name"
+                aria-label="Full name"
                 autoComplete="name"
                 aria-invalid={errors.fullName ? true : undefined}
-                aria-describedby={errors.fullName ? 'reg-err-fullName' : undefined}
               />
-              {errors.fullName && (
-                <div id="reg-err-fullName" className="form-error" role="alert">
-                  {errors.fullName}
-                </div>
-              )}
+              {errors.fullName && <span className="form-error">{errors.fullName}</span>}
             </div>
 
-            <div className="form-field">
-              <label htmlFor="reg-email">Email</label>
+            <div className="reg-pro__field">
               <input
-                id="reg-email"
                 type="email"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.email}
                 onChange={(e) => update('email', e.target.value)}
+                placeholder="Email address"
+                aria-label="Email"
                 autoComplete="email"
                 aria-invalid={errors.email ? true : undefined}
-                aria-describedby={errors.email ? 'reg-err-email' : undefined}
               />
-              {errors.email && (
-                <div id="reg-err-email" className="form-error" role="alert">
-                  {errors.email}
-                </div>
-              )}
+              {errors.email && <span className="form-error">{errors.email}</span>}
             </div>
 
-            <div className="form-field">
-              <label htmlFor="reg-phone">Phone</label>
+            <div className="reg-pro__field">
               <input
-                id="reg-phone"
                 type="tel"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.phone}
                 onChange={(e) => update('phone', e.target.value)}
+                placeholder="Phone number"
+                aria-label="Phone"
                 autoComplete="tel"
-                placeholder="+251 911 234 567"
                 aria-invalid={errors.phone ? true : undefined}
-                aria-describedby={errors.phone ? 'reg-err-phone' : undefined}
               />
-              {errors.phone && (
-                <div id="reg-err-phone" className="form-error" role="alert">
-                  {errors.phone}
-                </div>
-              )}
+              {errors.phone && <span className="form-error">{errors.phone}</span>}
             </div>
 
-            <div className="form-field">
-              <label htmlFor="reg-dob">Date of birth</label>
+            <div className="reg-pro__field">
               <input
-                id="reg-dob"
                 type="date"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.dob}
                 onChange={(e) => update('dob', e.target.value)}
+                aria-label="Date of birth"
+                title="Date of birth"
                 aria-invalid={errors.dob ? true : undefined}
-                aria-describedby={errors.dob ? 'reg-err-dob' : undefined}
               />
-              {errors.dob && (
-                <div id="reg-err-dob" className="form-error" role="alert">
-                  {errors.dob}
-                </div>
-              )}
+              {errors.dob && <span className="form-error">{errors.dob}</span>}
             </div>
 
-            <div className="form-field">
-              <label htmlFor="reg-grade">Grade</label>
+            <div className="reg-pro__field">
               <select
-                id="reg-grade"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.grade}
                 onChange={(e) => update('grade', e.target.value)}
+                aria-label="Grade"
                 aria-invalid={errors.grade ? true : undefined}
-                aria-describedby={errors.grade ? 'reg-err-grade' : undefined}
               >
-                <option value="">Select grade…</option>
+                <option value="">Grade</option>
                 {GRADES.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
+                  <option key={g} value={g}>{g}</option>
                 ))}
               </select>
-              {errors.grade && (
-                <div id="reg-err-grade" className="form-error" role="alert">
-                  {errors.grade}
-                </div>
-              )}
+              {errors.grade && <span className="form-error">{errors.grade}</span>}
             </div>
 
-            <div className="form-field">
-              <label htmlFor="reg-guardianName">Guardian name</label>
+            <div className="reg-pro__field">
               <input
-                id="reg-guardianName"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.guardianName}
                 onChange={(e) => update('guardianName', e.target.value)}
+                placeholder="Guardian name"
+                aria-label="Guardian name"
                 aria-invalid={errors.guardianName ? true : undefined}
-                aria-describedby={
-                  errors.guardianName ? 'reg-err-guardianName' : undefined
-                }
               />
-              {errors.guardianName && (
-                <div
-                  id="reg-err-guardianName"
-                  className="form-error"
-                  role="alert"
-                >
-                  {errors.guardianName}
-                </div>
-              )}
+              {errors.guardianName && <span className="form-error">{errors.guardianName}</span>}
             </div>
 
-            <div className="form-field">
-              <label htmlFor="reg-guardianPhone">Guardian phone</label>
+            <div className="reg-pro__field">
               <input
-                id="reg-guardianPhone"
                 type="tel"
-                className="form-input"
+                className="form-input reg-pro__input"
                 value={form.guardianPhone}
                 onChange={(e) => update('guardianPhone', e.target.value)}
-                placeholder="+251 911 234 567"
+                placeholder="Guardian phone"
+                aria-label="Guardian phone"
                 aria-invalid={errors.guardianPhone ? true : undefined}
-                aria-describedby={
-                  errors.guardianPhone ? 'reg-err-guardianPhone' : undefined
-                }
               />
-              {errors.guardianPhone && (
-                <div
-                  id="reg-err-guardianPhone"
-                  className="form-error"
-                  role="alert"
-                >
-                  {errors.guardianPhone}
-                </div>
-              )}
+              {errors.guardianPhone && <span className="form-error">{errors.guardianPhone}</span>}
             </div>
           </div>
 
-          <label
-            className={`reg-checkbox ${errors.terms ? 'is-error' : ''}`}
-          >
-            <input
-              type="checkbox"
-              checked={form.terms}
-              onChange={(e) => update('terms', e.target.checked)}
-              aria-invalid={errors.terms ? true : undefined}
-              aria-describedby={errors.terms ? 'reg-err-terms' : undefined}
-            />
-            <span>
-              I confirm the information above is correct and I accept the
-              registration terms.
-            </span>
-          </label>
-          {errors.terms && (
-            <div id="reg-err-terms" className="form-error" role="alert">
-              {errors.terms}
-            </div>
-          )}
+          <div className="reg-pro__footer">
+            <label className={`reg-pro__terms ${errors.terms ? 'is-error' : ''}`}>
+              <input
+                type="checkbox"
+                checked={form.terms}
+                onChange={(e) => update('terms', e.target.checked)}
+                aria-label="Accept registration terms"
+              />
+              <span>I accept the registration terms</span>
+            </label>
 
-          <div className="sp-form-actions">
-            <Button type="submit" disabled={submitting}>
-              {submitting ? 'Submitting…' : 'Submit Registration'}
-            </Button>
+            <div className="reg-pro__actions">
+              <Button type="submit" size="sm" disabled={submitting}>
+                {submitting ? 'Submitting…' : 'Submit Registration'}
+              </Button>
+            </div>
           </div>
+          {errors.terms && <span className="form-error">{errors.terms}</span>}
         </form>
       </Card>
     </div>
