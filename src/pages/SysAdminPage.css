@@ -1,0 +1,130 @@
+.sys-page {
+  min-height: calc(100vh - var(--navbar-h));
+  background: var(--bg);
+  padding: var(--space-6) var(--space-5);
+}
+
+.sys-layout {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.sys-sidebar {
+  position: sticky;
+  top: calc(var(--navbar-h) + var(--space-5));
+}
+
+.sys-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.sys-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--blue);
+  background: var(--bg);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sys-nav-btn:hover { background: var(--blue-soft); }
+.sys-nav-btn.is-active {
+  color: var(--text-inverse);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.sys-main { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.sys-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); flex-wrap: wrap;
+}
+.sys-title { margin: 0; font-size: 22px; font-weight: 700; }
+.sys-subtitle { margin: 4px 0 0; color: var(--text-muted); font-size: 14px; }
+.sys-content { min-width: 0; }
+
+.sys-section { display: flex; flex-direction: column; gap: var(--space-4); }
+.sys-section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-3); flex-wrap: wrap;
+}
+.sys-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.sys-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.sys-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sys-table th, .sys-table td {
+  padding: var(--space-3); text-align: left; border-bottom: 1px solid var(--border); vertical-align: top;
+}
+.sys-table th {
+  font-weight: 600; color: var(--text-muted); font-size: 12px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.sys-table tr:last-child td { border-bottom: 0; }
+.sys-table-wrap { overflow-x: auto; }
+
+.sys-badge {
+  display: inline-flex; align-items: center; padding: 2px 10px;
+  border-radius: var(--radius-pill); font-size: 12px; font-weight: 600;
+  text-transform: capitalize; border: 1px solid var(--border);
+  background: var(--bg-subtle); color: var(--text-muted); white-space: nowrap;
+}
+.sys-badge--active { color: var(--success); border-color: currentColor; background: transparent; }
+.sys-badge--pending { color: var(--warning); border-color: currentColor; background: transparent; }
+.sys-badge--disabled { color: var(--danger); border-color: currentColor; background: transparent; }
+
+.sys-row-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; flex-wrap: wrap; }
+.sys-empty {
+  margin: 0; padding: var(--space-5); text-align: center;
+  color: var(--text-muted); font-size: 14px;
+  border: 1px dashed var(--border); border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+.sys-note {
+  padding: 10px 14px; background: var(--bg-subtle);
+  border: 1px dashed var(--border); border-radius: var(--radius-md);
+  font-size: 13px; color: var(--text-muted);
+}
+.sys-error { color: var(--danger); font-size: 13px; font-weight: 600; }
+
+.sys-pin-display {
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--blue);
+  text-align: center;
+  padding: 20px;
+  background: var(--bg-subtle);
+  border: 2px dashed var(--blue);
+  border-radius: var(--radius-md);
+  margin: 12px 0;
+}
+
+@media (max-width: 900px) {
+  .sys-layout { grid-template-columns: 1fr; }
+  .sys-sidebar { position: static; }
+  .sys-nav {
+    flex-direction: row; overflow-x: auto; padding: var(--space-2);
+  }
+  .sys-nav-btn { flex: 0 0 auto; padding: var(--space-2) var(--space-3); font-size: 13px; }
+}
+@media (max-width: 600px) {
+  .sys-page { padding: var(--space-4) var(--space-3); }
+}

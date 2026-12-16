@@ -1,0 +1,218 @@
+.reg-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.reg-steps li strong { color: var(--text); }
+
+.reg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.reg-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.reg-form-grid .form-field--full { grid-column: 1 / -1; }
+
+.reg-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.reg-checkbox input {
+  margin-top: 3px;
+  cursor: pointer;
+  accent-color: var(--blue);
+}
+.reg-checkbox.is-error { color: var(--danger); }
+
+.reg-verification {
+  border: 2px solid var(--blue);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  background: var(--bg-elevated);
+  position: relative;
+}
+
+.reg-verification__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 2px solid var(--border);
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.reg-verification__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.reg-verification__seal {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.reg-verification__title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.reg-verification__status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid currentColor;
+}
+.reg-verification__status--pending { color: var(--warning); }
+.reg-verification__status--approved { color: var(--success); }
+
+.reg-verification__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+
+.reg-verification__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reg-verification__label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.reg-verification__value {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reg-verification__token {
+  padding: 16px;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.reg-verification__token-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.reg-verification__token-value {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--blue);
+}
+
+.reg-verification__note {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  margin: 0 0 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.reg-verification__actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reg-success-banner {
+  padding: 12px 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--success);
+  border-radius: var(--radius-md);
+  color: var(--success);
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 600px) {
+  .reg-form-grid,
+  .reg-verification__grid {
+    grid-template-columns: 1fr;
+  }
+  .reg-verification {
+    padding: 20px 16px;
+  }
+}
+
+@media print {
+  .navbar,
+  .sp-sidebar,
+  .sp-header,
+  .sp-section-head,
+  .no-print {
+    display: none !important;
+  }
+  .sp-page { padding: 0 !important; }
+  .sp-layout { grid-template-columns: 1fr !important; gap: 0 !important; }
+  .sp-main { gap: 0 !important; }
+  .reg-verification {
+    border: 2px solid #000 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+    page-break-inside: avoid;
+  }
+  .reg-verification__token { background: #f5f5f5 !important; }
+  .reg-verification__token-value { color: #000 !important; }
+  .reg-verification__seal {
+    background: #000 !important;
+    color: #fff !important;
+  }
+}
