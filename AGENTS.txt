@@ -24,15 +24,15 @@ for a mobile client, or platform-specific shims. Assume a browser client with lo
 
 Fill these in before any agent work begins.
 
-    Language / runtime:
-    Frontend framework:
-    Backend framework:
-    Database:
+    Language / runtime: Python 3.12 (managed by uv)
+    Frontend framework: not chosen yet (deferred)
+    Backend framework: FastAPI with Pydantic v2
+    Database: SQLAlchemy 2 async; SQLite (aiosqlite) for local dev and tests
     Auth: Google social login via WorkOS
-    Test runner:
-    Package manager:
-    Hosting / deploy:
-    API style (REST / tRPC / GraphQL):
+    Test runner: pytest with pytest-asyncio and httpx
+    Package manager: uv
+    Hosting / deploy: not chosen yet
+    API style (REST / tRPC / GraphQL): REST
 
 
 3. REPOSITORY LAYOUT AND OWNERSHIP
@@ -40,9 +40,9 @@ Fill these in before any agent work begins.
 
 Fill in the real paths. Two teams of agents work here.
 
-    /frontend   browser client. Owned by the frontend agent.
-    /backend    API, persistence, jobs. Owned by the backend agent.
-    /shared     types and API schemas used by both. Jointly owned.
+    /backend    FastAPI API, persistence, jobs. Owned by the backend agent.
+    /frontend   Browser client (not created yet). Owned by the frontend agent.
+    /shared     types and API schemas used by both (not created yet). Jointly owned.
 
 The frontend agent owns everything under /frontend. The backend agent owns everything under
 /backend.
@@ -58,27 +58,27 @@ Changes to /shared require a note in the PR describing the effect on both sides.
 
 Replace with actual commands. Agents must not guess commands.
 
-Frontend:
+Frontend (not created yet):
 
-    Install deps:
-    Dev server:
-    All tests:
-    Single test file:
-    Lint:
-    Format:
-    Typecheck:
-    Build:
+    Install deps: n/a
+    Dev server: n/a
+    All tests: n/a
+    Single test file: n/a
+    Lint: n/a
+    Format: n/a
+    Typecheck: n/a
+    Build: n/a
 
-Backend:
+Backend (run from repo root):
 
-    Install deps:
-    Dev server:
-    All tests:
-    Single test file:
-    Lint:
-    Format:
-    Typecheck:
-    Migrations (create / apply):
+    Install deps: cd backend && uv sync
+    Dev server: cd backend && uv run uvicorn app.main:app --reload
+    All tests: cd backend && uv run pytest
+    Single test file: cd backend && uv run pytest tests/test_auth.py
+    Lint: cd backend && uv run ruff check app tests
+    Format: cd backend && uv run ruff format app tests
+    Typecheck: cd backend && uv run mypy app
+    Migrations (create / apply): cd backend && uv run alembic revision --autogenerate -m "<message>" / cd backend && uv run alembic upgrade head
 
 Never invent a command. If a needed command is absent above, ask.
 
@@ -148,7 +148,9 @@ Four distinct things. Do not collapse them, do not reuse one for another.
 
 2. Exam code
    Issued by SuperAdmin, one per exam. Students are given this before the exam and type it
-   to begin their attempt. This is the code students "start with."
+   to begin their attempt. This is the code students "start with." SuperAdmin can reveal
+   it through an audited view endpoint. Stored hashed for validation plus an encrypted
+   copy (keyed from APP_SECRET) so the authorized holder can hand it out.
 
 3. Re-entry code
    A separate secret, one per exam, known only to the teacher who owns the exam and to the
@@ -160,11 +162,13 @@ Four distinct things. Do not collapse them, do not reuse one for another.
    attempt stays locked.
 
    Rules:
-   - Stored hashed, like all other codes.
+   - Stored hashed, like all other codes, plus an encrypted copy (keyed from APP_SECRET)
+     so that authorized holders can view it. Plaintext is never stored in the database.
    - Never returned by any student-scoped API response, never in a client bundle, never in
      logs, never in fixtures.
-   - Viewable only on authenticated teacher and SuperAdmin pages, and only for exams the
-     actor owns or oversees.
+   - Viewable through an audited view endpoint only by the authenticated owning teacher or
+     SuperAdmin, and only for exams the actor owns or oversees. Issue/rotate responses do
+     not return plaintext.
    - Rotatable. Rotation invalidates the previous value immediately.
    - Rate-limit re-entry attempts and lock further attempts after a configured number of
      failures. Log every failure.
@@ -239,7 +243,10 @@ Non-negotiable for both agents. Breaking one is a bug even if tests pass.
 9.  Every SuperAdmin or SystemAdmin override is audit-logged: start, end, time extension,
     code rotation, platform lock, account disable, result correction. Append-only, never
     editable.
-10. Codes are never logged, never returned in plaintext responses, never committed.
+10. Codes are never logged, never committed, never returned to students. SuperAdmin may
+    reveal the exam code; the owning teacher or SuperAdmin may reveal the re-entry code.
+    Each reveal is audited and is a separate read from issue/rotate. Codes stay hashed
+    (plus an encrypted copy) at rest and are never returned by student-scoped endpoints.
 11. Disputes are append-only between teacher and student. Resolved threads are locked, not
     rewritten.
 12. Exam end force-submits all active attempts.

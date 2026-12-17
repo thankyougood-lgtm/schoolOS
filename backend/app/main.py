@@ -1,0 +1,72 @@
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.admin.router import router as admin_router
+from app.attempts.router import router as attempts_router
+from app.auth.base import AuthService
+from app.auth.router import router as auth_router
+from app.config import Settings, get_settings
+from app.courses.router import router as courses_router
+from app.db import utcnow
+from app.disputes.router import router as disputes_router
+from app.errors import error_response, register_error_handlers
+from app.exams.router import router as exams_router
+from app.models import PlatformState
+from app.practice.router import router as practice_router
+from app.results.router import router as results_router
+from app.verification.router import router as verification_router
+
+UNLOCK_EXEMPT_PREFIXES = ("/health", "/admin/platform")
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
+    auth_service: AuthService | None = None,
+) -> FastAPI:
+    settings = settings or get_settings()
+
+    app = FastAPI(title=settings.app_name)
+    if session_factory is None:
+        engine = create_async_engine(settings.database_url)
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    app.state.settings = settings
+    app.state.session_factory = session_factory
+    app.state.auth_service = auth_service
+
+    register_error_handlers(app)
+
+    @app.middleware("http")
+    async def platform_lock_middleware(request, call_next):  # type: ignore[no-untyped-def]
+        path = request.url.path
+        if any(
+            path == prefix or path.startswith(prefix + "/") for prefix in UNLOCK_EXEMPT_PREFIXES
+        ):
+            return await call_next(request)
+        async with session_factory() as session:
+            state = await session.get(PlatformState, "platform")
+            locked = bool(state.locked) if state else False
+        if locked:
+            return error_response(423, "platform_locked", "The platform is locked")
+        return await call_next(request)
+
+    app.include_router(auth_router)
+    app.include_router(courses_router)
+    app.include_router(exams_router)
+    app.include_router(attempts_router)
+    app.include_router(results_router)
+    app.include_router(practice_router)
+    app.include_router(disputes_router)
+    app.include_router(verification_router)
+    app.include_router(admin_router)
+
+    @app.get("/health", tags=["health"])
+    async def health() -> dict[str, str]:
+        return {"status": "ok", "server_time": utcnow().isoformat()}
+
+    return app
+
+
+app = create_app()
