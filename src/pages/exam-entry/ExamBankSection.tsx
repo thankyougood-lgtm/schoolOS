@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -7,12 +7,12 @@ import { MathText } from '../../components/ui/MathText';
 import { useAuth } from '../../lib/useAuth';
 import {
   loadAllExams,
-  loadExamsForTeacher,
   saveAllExams,
   type ExamStatus,
   type TeacherExam,
 } from '../../data/examEntry';
 import { logAudit } from '../../data/superAdmin';
+import type { ExamEntryOutletContext } from '../ExamEntryPage';
 
 const STATUSES: ExamStatus[] = ['draft', 'scheduled', 'armed', 'live', 'ended'];
 
@@ -20,18 +20,24 @@ export default function ExamBankSection() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const teacherId = user?.id ?? '';
+  const { activeCourse } = useOutletContext<ExamEntryOutletContext>();
 
-  const [exams, setExams] = useState<TeacherExam[]>(() =>
-    teacherId ? loadExamsForTeacher(teacherId) : [],
-  );
+  const [exams, setExams] = useState<TeacherExam[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TeacherExam | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  function loadMyExams(): TeacherExam[] {
+    return loadAllExams().filter(
+      (e) => e.teacherId === teacherId && e.courseId === activeCourse.id,
+    );
+  }
+
   useEffect(() => {
-    if (teacherId) setExams(loadExamsForTeacher(teacherId));
-  }, [teacherId]);
+    if (teacherId && activeCourse) setExams(loadMyExams());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherId, activeCourse.id]);
 
   const filtered = statusFilter
     ? exams.filter((e) => e.status === statusFilter)
@@ -39,32 +45,23 @@ export default function ExamBankSection() {
 
   function confirmDelete() {
     if (!deleteTarget) return;
-    const all = loadAllExams();
-    const next = all.filter((e) => e.id !== deleteTarget.id);
+    const next = loadAllExams().filter((e) => e.id !== deleteTarget.id);
     saveAllExams(next);
-    setExams(teacherId ? loadExamsForTeacher(teacherId) : []);
+    setExams(loadMyExams());
     setDeleteTarget(null);
   }
 
   function submitForReview(exam: TeacherExam) {
     setNotice(null);
-    if (exam.questions.length === 0) {
-      setNotice('Add at least one question before submitting.');
-      return;
-    }
-    if (!exam.scheduledStart || !exam.scheduledEnd) {
-      setNotice('Set the schedule (start and end) before submitting.');
-      return;
-    }
+    if (exam.questions.length === 0) { setNotice('Add at least one question first.'); return; }
+    if (!exam.scheduledStart || !exam.scheduledEnd) { setNotice('Set the schedule (start and end) before submitting.'); return; }
     const all = loadAllExams();
     const next = all.map((e) =>
       e.id === exam.id ? { ...e, status: 'scheduled' as ExamStatus, updatedAt: new Date().toISOString() } : e,
     );
     saveAllExams(next);
-    if (user) {
-      logAudit(user, 'exam.submit', 'exam', exam.id, { examTitle: exam.title });
-    }
-    setExams(teacherId ? loadExamsForTeacher(teacherId) : []);
+    if (user) logAudit(user, 'exam.submit', 'exam', exam.id, { examTitle: exam.title });
+    setExams(loadMyExams());
     setNotice(`"${exam.title}" submitted for SuperAdmin review.`);
     setTimeout(() => setNotice(null), 3000);
   }
@@ -72,20 +69,14 @@ export default function ExamBankSection() {
   return (
     <div className="ee-section">
       <div className="ee-section-head">
-        <h2>Exam Bank</h2>
+        <h2>Exam Bank — {activeCourse.title}</h2>
         <div className="ee-head-actions">
           <div className="ee-filter">
             <label htmlFor="bank-filter">Status</label>
-            <select
-              id="bank-filter"
-              className="form-input"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
+            <select id="bank-filter" className="form-input" value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="">All</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
+              {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <Button size="sm" onClick={() => navigate('/exam-entry/create')}>
@@ -100,8 +91,8 @@ export default function ExamBankSection() {
         <Card>
           <p className="ee-empty">
             {statusFilter
-              ? `No exams with status "${statusFilter}".`
-              : 'No exams yet. Click "New Exam" to create your first one.'}
+              ? `No exams with status "${statusFilter}" in this course.`
+              : `No exams yet in ${activeCourse.title}. Click "New Exam" to create your first one.`}
           </p>
         </Card>
       ) : (
@@ -111,7 +102,6 @@ export default function ExamBankSection() {
               <thead>
                 <tr>
                   <th>Title</th>
-                  <th>Course</th>
                   <th>Status</th>
                   <th>Duration</th>
                   <th>Questions</th>
@@ -124,11 +114,8 @@ export default function ExamBankSection() {
                   <Fragment key={ex.id}>
                     <tr>
                       <td>{ex.title}</td>
-                      <td>{ex.course}</td>
                       <td>
-                        <span className={`ee-badge ee-badge--${ex.status}`}>
-                          {ex.status}
-                        </span>
+                        <span className={`ee-badge ee-badge--${ex.status}`}>{ex.status}</span>
                       </td>
                       <td>{ex.durationMinutes} min</td>
                       <td>{ex.questions.length}</td>
@@ -136,37 +123,18 @@ export default function ExamBankSection() {
                       <td>
                         <div className="ee-row-actions">
                           {ex.status === 'draft' && (
-                            <Button
-                              size="sm"
-                              onClick={() => submitForReview(ex)}
-                            >
-                              Submit
-                            </Button>
+                            <Button size="sm" onClick={() => submitForReview(ex)}>Submit</Button>
                           )}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setViewingId(viewingId === ex.id ? null : ex.id)
-                            }
-                            aria-expanded={viewingId === ex.id}
-                          >
+                          <Button size="sm" variant="outline"
+                            onClick={() => setViewingId(viewingId === ex.id ? null : ex.id)}
+                            aria-expanded={viewingId === ex.id}>
                             {viewingId === ex.id ? 'Hide' : 'View'}
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              navigate(`/exam-entry/create?edit=${ex.id}`)
-                            }
-                          >
+                          <Button size="sm" variant="outline"
+                            onClick={() => navigate(`/exam-entry/create?edit=${ex.id}`)}>
                             Edit
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDeleteTarget(ex)}
-                          >
+                          <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(ex)}>
                             Delete
                           </Button>
                         </div>
@@ -174,11 +142,9 @@ export default function ExamBankSection() {
                     </tr>
                     {viewingId === ex.id && (
                       <tr>
-                        <td colSpan={7}>
+                        <td colSpan={6}>
                           {ex.questions.length === 0 ? (
-                            <div className="ee-note">
-                              This exam has no questions yet.
-                            </div>
+                            <div className="ee-note">This exam has no questions yet.</div>
                           ) : (
                             <div className="ee-questions-view">
                               {ex.questions.map((q) => (
@@ -190,17 +156,13 @@ export default function ExamBankSection() {
                                     </span>
                                   </p>
                                   {q.imageBase64 && (
-                                    <img
-                                      src={q.imageBase64}
-                                      alt="Question diagram"
-                                      className="ee-question-view__img"
-                                    />
+                                    <img src={q.imageBase64} alt="Question diagram"
+                                      className="ee-question-view__img" />
                                   )}
                                   <ul className="ee-question-view__opts">
                                     {q.options.map((opt, i) => (
                                       <li key={i} className={q.correctOption === i ? 'is-correct' : ''}>
-                                        {String.fromCharCode(65 + i)}.{' '}
-                                        <MathText text={opt} />
+                                        {String.fromCharCode(65 + i)}. <MathText text={opt} />
                                         {q.correctOption === i ? ' ✓' : ''}
                                       </li>
                                     ))}
@@ -220,11 +182,7 @@ export default function ExamBankSection() {
         </Card>
       )}
 
-      <Modal
-        open={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        title="Delete exam?"
-      >
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Delete exam?">
         <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
           {deleteTarget
             ? `"${deleteTarget.title}" will be permanently removed from your exam bank.`

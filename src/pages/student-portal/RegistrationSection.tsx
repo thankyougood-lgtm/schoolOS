@@ -3,7 +3,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
 import { useAuth } from '../../lib/useAuth';
-import { loadUser } from '../../data/auth';
+import { loadUser, updateUser } from '../../data/auth';
 import './RegistrationSection.css';
 
 interface RegistrationSubmission {
@@ -149,7 +149,7 @@ export default function RegistrationSection() {
     () => loadSubmission(userId),
   );
   const [form, setForm] = useState<FormData>(() => ({
-    fullName: '',
+    fullName: user?.name ?? '',
     email: user?.email ?? '',
     phone: '',
     dob: '',
@@ -170,7 +170,7 @@ export default function RegistrationSection() {
     setShowFull(false);
     setErrors({});
     setForm({
-      fullName: '',
+      fullName: user?.name ?? '',
       email: user?.email ?? '',
       phone: '',
       dob: '',
@@ -199,7 +199,7 @@ export default function RegistrationSection() {
       // TODO: POST /api/student/registration
       await new Promise((r) => setTimeout(r, 300));
       const next: RegistrationSubmission = {
-        studentId: generateStudentId(),
+        studentId: userId,
         fullName: form.fullName.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
@@ -212,6 +212,13 @@ export default function RegistrationSection() {
         status: 'pending',
       };
       saveSubmission(userId, next);
+      // Sync key details to the user registry so SysAdmin sees them in Approvals
+      updateUser(userId, {
+        name: next.fullName,
+        email: next.email,
+        phone: next.phone,
+        grade: next.grade,
+      });
       setSubmission(next);
       setJustSubmitted(true);
       setShowFull(false);
@@ -224,7 +231,7 @@ export default function RegistrationSection() {
     if (userId) clearSubmission(userId);
     setSubmission(null);
     setForm({
-      fullName: '',
+      fullName: user?.name ?? '',
       email: user?.email ?? '',
       phone: '',
       dob: '',

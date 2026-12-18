@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { PageContainer } from '../components/layout/PageContainer';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { ProfileCorner } from '../components/auth/ProfileCorner';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { useAuth } from '../lib/useAuth';
 import './SuperAdminPage.css';
@@ -69,9 +70,7 @@ export default function SuperAdminPage() {
               <h1 className="sa-title">SuperAdmin</h1>
               <p className="sa-subtitle">Signed in as {user?.name}</p>
             </div>
-            <Button variant="outline" size="sm" onClick={handleSignOut}>
-              Sign Out
-            </Button>
+            <ProfileCorner />
           </header>
 
           <div className="sa-content">
