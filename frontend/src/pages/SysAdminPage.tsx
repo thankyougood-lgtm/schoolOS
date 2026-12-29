@@ -9,7 +9,8 @@ import './SysAdminPage.css';
 const navItems: { to: string; label: string; icon: IconName }[] = [
   { to: 'users', label: 'Users', icon: 'users' },
   { to: 'approvals', label: 'Approvals', icon: 'check' },
-  { to: 'groups', label: 'Teacher Groups', icon: 'list' },
+  { to: 'classes', label: 'Classes & Courses', icon: 'book' },
+  { to: 'groups', label: 'User Groups', icon: 'list' },
   { to: 'platform-pin', label: 'Platform PIN', icon: 'unlock' },
   { to: 'audit', label: 'Audit Log', icon: 'file-text' },
 ];

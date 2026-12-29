@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { Button } from '../components/ui/Button';
 import { useFetch } from '../lib/api';
@@ -12,7 +13,7 @@ interface SectionNav {
   icon: IconName;
 }
 
-const sections: SectionNav[] = [
+const ALL_SECTIONS: SectionNav[] = [
   { to: 'registration', label: 'Registration', icon: 'book' },
   { to: 'online-exam', label: 'Online Exam', icon: 'pencil' },
   { to: 'exam-bank', label: 'Exam Bank', icon: 'list' },
@@ -23,13 +24,26 @@ const sections: SectionNav[] = [
 
 export default function StudentPortalPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, signOut } = useAuth();
   const { data: profile } = useFetch<StudentProfile>(
     '/api/student/me',
     mockProfile,
   );
 
-  const displayName = profile?.fullName ?? user?.name ?? 'Student';
+  const isPending = user?.accountStatus === 'pending';
+  const sections = isPending
+    ? ALL_SECTIONS.filter((s) => s.to === 'registration')
+    : ALL_SECTIONS;
+
+  // Pending students can only view registration
+  useEffect(() => {
+    if (isPending && !location.pathname.endsWith('/registration')) {
+      navigate('/student-portal/registration', { replace: true });
+    }
+  }, [isPending, location.pathname, navigate]);
+
+  const displayName = user?.name ?? profile?.fullName ?? 'Student';
   const initials = displayName
     .split(' ')
     .map((p) => p[0])
@@ -74,7 +88,7 @@ export default function StudentPortalPage() {
                 </span>
                 <div>
                   <div className="sp-name">{displayName}</div>
-                  <div className="sp-id">{profile?.id ?? user?.id ?? ''}</div>
+                  <div className="sp-id">{user?.id ?? profile?.id ?? ''}</div>
                 </div>
               </div>
               <Button variant="outline" size="sm" onClick={handleSignOut}>
@@ -82,6 +96,14 @@ export default function StudentPortalPage() {
               </Button>
             </div>
           </header>
+
+          {isPending && (
+            <div className="sp-pending-banner" role="status">
+              <strong>Pending SysAdmin approval.</strong> Complete your
+              registration below. Your account will unlock the rest of the
+              portal once approved.
+            </div>
+          )}
 
           <div className="sp-content">
             <Outlet />

@@ -290,3 +290,23 @@ Object.assign(ACTION_LABELS, {
   'group.delete': 'Deleted teacher group',
   'group.distribute': 'Distributed message to group',
 });
+
+Object.assign(ACTION_LABELS, {
+  'registration.approve': 'Approved student registration & assigned ID',
+  'registration.reject': 'Rejected student registration',
+});
+
+Object.assign(ACTION_LABELS, {
+  'user.grade.change': 'Changed student grade',
+  'user.subject.change': 'Changed teacher subject',
+});
+
+Object.assign(ACTION_LABELS, {
+  'course.create': 'Created course',
+  'teacher.register': 'Registered teacher',
+  'superadmin.register': 'Registered SuperAdmin',
+});
+
+Object.assign(ACTION_LABELS, {
+  'sysadmin.register': 'Registered SysAdmin',
+});

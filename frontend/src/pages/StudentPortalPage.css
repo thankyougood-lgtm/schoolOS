@@ -495,3 +495,14 @@
     justify-content: space-between;
   }
 }
+
+.sp-pending-banner {
+  padding: 10px 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-md);
+  color: var(--warning);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 4px;
+}

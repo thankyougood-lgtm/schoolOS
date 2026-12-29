@@ -1,7 +1,15 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Icon } from '../components/ui/Icon';
+import { Icon, type IconName } from '../components/ui/Icon';
+import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../lib/useAuth';
+import {
+  loadCoursesForTeacher,
+  type Course,
+} from '../data/courses';
+import { migrateTeachersToCourses } from '../data/examEntry';
+import { loadAllUsers } from '../data/auth';
 import './ExamEntryPage.css';
 
 const navItems = [
@@ -10,9 +18,44 @@ const navItems = [
   { to: 'result', label: 'Student Results', icon: 'chart' as const },
 ];
 
+export interface ExamEntryOutletContext {
+  activeCourse: Course;
+  courses: Course[];
+  teacherId: string;
+}
+
 export default function ExamEntryPage() {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
+  const teacherId = user?.id ?? '';
+
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [activeCourseId, setActiveCourseId] = useState<string>('');
+
+  useEffect(() => {
+    if (!teacherId) return;
+    // One-time migration: teachers with `subject` get a Course record
+    try {
+      migrateTeachersToCourses(loadAllUsers());
+    } catch { /* ignore */ }
+    const list = loadCoursesForTeacher(teacherId);
+    setCourses(list);
+    const savedKey = `chschool-active-course-${teacherId}`;
+    const saved = localStorage.getItem(savedKey);
+    if (saved && list.some((c) => c.id === saved)) {
+      setActiveCourseId(saved);
+    } else if (list.length > 0) {
+      setActiveCourseId(list[0].id);
+    }
+  }, [teacherId]);
+
+  useEffect(() => {
+    if (teacherId && activeCourseId) {
+      localStorage.setItem(`chschool-active-course-${teacherId}`, activeCourseId);
+    }
+  }, [teacherId, activeCourseId]);
+
+  const activeCourse = courses.find((c) => c.id === activeCourseId) ?? courses[0] ?? null;
 
   function handleSignOut() {
     signOut();
@@ -45,7 +88,7 @@ export default function ExamEntryPage() {
               <h1 className="ee-title">Exam Entry</h1>
               <p className="ee-subtitle">
                 Signed in as {user?.name ?? 'Teacher'}
-                {user?.subject ? ` — ${user.subject}` : ''}
+                {user?.subject ? ` · ${user.subject}` : ''}
               </p>
             </div>
             <Button variant="outline" size="sm" onClick={handleSignOut}>
@@ -53,9 +96,45 @@ export default function ExamEntryPage() {
             </Button>
           </header>
 
-          <div className="ee-content">
-            <Outlet />
-          </div>
+          {courses.length === 0 ? (
+            <Card>
+              <p className="ee-empty">
+                No courses assigned yet. Please contact SysAdmin to have
+                courses added to your account.
+              </p>
+            </Card>
+          ) : (
+            <>
+              <div className="ee-courses" role="tablist" aria-label="My courses">
+                {courses.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={c.id === activeCourseId}
+                    className={`ee-course-tab ${c.id === activeCourseId ? 'is-active' : ''}`}
+                    onClick={() => setActiveCourseId(c.id)}
+                    title={c.id}
+                  >
+                    {c.title}
+                  </button>
+                ))}
+              </div>
+
+              {activeCourse && (
+                <div className="ee-course-meta">
+                  Course ID: <code>{activeCourse.id}</code> · Title:{' '}
+                  <strong>{activeCourse.title}</strong>
+                </div>
+              )}
+
+              <div className="ee-content">
+                <Outlet
+                  context={{ activeCourse, courses, teacherId } as ExamEntryOutletContext}
+                />
+              </div>
+            </>
+          )}
         </section>
       </div>
     </main>

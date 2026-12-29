@@ -1,3 +1,5 @@
+import { ensureCourseForTeacher, loadAllCourses } from './courses';
+
 export type ExamStatus = 'draft' | 'scheduled' | 'armed' | 'live' | 'ended';
 
 export interface Question {
@@ -13,8 +15,9 @@ export interface Question {
 export interface TeacherExam {
   id: string;
   teacherId: string;
-  title: string;
+  courseId?: string;
   course: string;
+  title: string;
   description: string;
   durationMinutes: number;
   scheduledStart: string;
@@ -95,24 +98,41 @@ function defaultMocks(): TeacherExam[] {
   ];
 }
 
+function migrateExamsToCourses(exams: TeacherExam[]): TeacherExam[] {
+  let changed = false;
+  const migrated = exams.map((e) => {
+    if (!e.courseId && e.course && e.teacherId) {
+      const course = ensureCourseForTeacher(e.course, e.teacherId);
+      changed = true;
+      return { ...e, courseId: course.id };
+    }
+    return e;
+  });
+  return changed ? migrated : exams;
+}
+
 export function loadAllExams(): TeacherExam[] {
   try {
     const raw = localStorage.getItem(BANK_KEY);
     if (!raw) {
       const mocks = defaultMocks();
-      localStorage.setItem(BANK_KEY, JSON.stringify(mocks));
-      return mocks;
+      const migrated = migrateExamsToCourses(mocks);
+      localStorage.setItem(BANK_KEY, JSON.stringify(migrated));
+      return migrated;
     }
     const parsed = JSON.parse(raw) as TeacherExam[];
     let changed = false;
-    const migrated = parsed.map((e) => {
+    const withTeacher = parsed.map((e) => {
       if (!e.teacherId) {
         changed = true;
         return { ...e, teacherId: 'T-001' };
       }
       return e;
     });
-    if (changed) localStorage.setItem(BANK_KEY, JSON.stringify(migrated));
+    const migrated = migrateExamsToCourses(withTeacher);
+    if (changed || migrated !== withTeacher) {
+      localStorage.setItem(BANK_KEY, JSON.stringify(migrated));
+    }
     return migrated;
   } catch {
     return defaultMocks();
@@ -121,6 +141,15 @@ export function loadAllExams(): TeacherExam[] {
 
 export function loadExamsForTeacher(teacherId: string): TeacherExam[] {
   return loadAllExams().filter((e) => e.teacherId === teacherId);
+}
+
+export function loadExamsForCourse(
+  teacherId: string,
+  courseId: string,
+): TeacherExam[] {
+  return loadAllExams().filter(
+    (e) => e.teacherId === teacherId && e.courseId === courseId,
+  );
 }
 
 export function saveAllExams(exams: TeacherExam[]): void {
@@ -161,4 +190,17 @@ export function summarizeStudents(students: StudentMark[]) {
   const high = marks.length > 0 ? Math.max(...marks) : null;
   const low = marks.length > 0 ? Math.min(...marks) : null;
   return { total, submitted, avg, high, low };
+}
+
+// Ensures every teacher who has a `subject` also has a matching Course record.
+export function migrateTeachersToCourses(
+  users: { id: string; role: string; subject?: string }[],
+): void {
+  for (const u of users) {
+    if (u.role === 'teacher' && u.subject) {
+      ensureCourseForTeacher(u.subject, u.id);
+    }
+  }
+  // Silence unused import warning (loadAllCourses is used by ensureCourseForTeacher)
+  void loadAllCourses();
 }

@@ -3,3 +3,53 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+.lg-welcome {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.lg-welcome__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--text-inverse);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lg-admin-shortcut {
+  text-align: center;
+  margin-top: 10px;
+}
+
+.lg-admin-shortcut__btn {
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  transition: background-color 0.12s ease;
+}
+.lg-admin-shortcut__btn:hover {
+  background: var(--blue-soft);
+}
+.lg-admin-shortcut__btn strong {
+  font-weight: 700;
+}
+.lg-admin-shortcut__btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}

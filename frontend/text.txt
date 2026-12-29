@@ -1,0 +1,39 @@
+# Online Exam
+## Student REgistration
+## Teachers Registration
+## Teachers login Aproved (first time) by admin.
+## Students get their email and account after login with google through email.
+## The system should send the students a pirntable verification document to verify or as proof of login which they might be require to produce when needed.
+
+### Exam processing and Grading
+### Students then see their results once the instructors publish or aprove it.
+
+# Online Exam Implementation
+1. Teachers Should be able to create exams.
+
+2. They then create a password for the exam to be accesseblie once the exam starts.
+
+3. there should be a lock for the exam platform that onl the teachers know and set up.
+4. A teaceher has a dashboard which shows how students did on his/her particular exam.
+### The platform looks for the student interaction and if the student goes away or closes and opens again it should ask the platform pin number.
+	### for entering and existing.
+### The exam should auto save the students choice on the client side (browser or phone app) and time stamp each choice.
+### Students should be able to clear the answers of their choice and change for another.
+### The exam questions would be writen directly on the website on the client (teacher) protected page.
+### The Teachers can Export the students exam results into an .xlxs.
+
+
+# Superadmin/Supervisor
+### Can see and access all students and all courses and performance and their analysis.
+### Student marks how they used time.
+### Time duration admin. time management (can add time in emergency).
+### Admin controls the exam codes and platform codes.
+### Admin sets exam durations after it ends the platform auto submits the student progress.
+### For the online timed exams they can increase the times in case of emergency.
+
+# SystemAdmin
+## Manage all authorization and authentication.
+### Admin controls the exam codes and platform codes.
+### Does not interfere with exam and content just maintains the platform
+
+### On the landing page there should be links taking the students to 1. Exam,  2. Register(if not already), 3. Studnet Portal (where they might see their grades or exam results).
