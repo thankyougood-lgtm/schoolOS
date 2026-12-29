@@ -1,3 +1,3 @@
 # schoolOS
 ## feat: repo successfully created
-	### feat: Sucussfully edited
+	### feat: Successfully edited
