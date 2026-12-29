@@ -4,29 +4,6 @@
   gap: var(--space-3);
 }
 
-.lg-welcome {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.lg-welcome__avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--blue);
-  color: var(--text-inverse);
-  font-size: 13px;
-  font-weight: 700;
-}
-
 .lg-admin-shortcut {
   text-align: center;
   margin-top: 10px;

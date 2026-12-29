@@ -92,7 +92,13 @@ export default function TeacherRegisterPage() {
     setSubmitError(null);
     setSubmitting(true);
     try {
-      await registerUser(form.email.trim(), form.password, 'teacher');
+      await registerUser({
+        email: form.email.trim(),
+        password: form.password,
+        role: 'teacher',
+        fullName: form.fullName,
+        phone: form.phone,
+      });
       const cleanCourses = form.courses.map((c) => c.trim()).filter(Boolean);
       addRequest({
         id: newRequestId(),

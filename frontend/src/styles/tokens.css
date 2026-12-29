@@ -14,6 +14,9 @@
   --text-muted: #5b6b82;
   --text-inverse: #ffffff;
 
+  /* Navbar labels: black on the light theme, white on the dark theme. */
+  --navbar-text: #000000;
+
   --success: #16a34a;
   --warning: #d97706;
   --danger: #dc2626;
@@ -56,6 +59,8 @@
   --text: #e8eef8;
   --text-muted: #9fb0c6;
   --text-inverse: #0b1f3a;
+
+  --navbar-text: #ffffff;
 
   --success: #4ade80;
   --warning: #fbbf24;

@@ -2,18 +2,47 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import {
-  addRequest,
-  newRequestId,
-  loadRequests,
-} from '../data/registrationRequests';
-import { findUserByEmailOrPhone, normalizeEmail } from '../data/auth';
+import { registerUser } from '../lib/api';
 import './StudentRegisterPage.css';
+
+type AdminRole = 'super-admin' | 'sys-admin';
+
+const COPY: Record<AdminRole, {
+  path: string;
+  title: string;
+  sub: string;
+  verifier: string;
+  doneTitle: string;
+  activeTitle: string;
+  activeText: string;
+}> = {
+  'super-admin': {
+    path: '/super-admin',
+    title: 'SuperAdmin Registration',
+    sub: 'Fill in your details. An existing SysAdmin verifies your account before you can sign in.',
+    verifier: 'a SysAdmin',
+    doneTitle: 'SuperAdmin registration submitted',
+    activeTitle: 'SuperAdmin account is active',
+    activeText: 'Your account is active now. Sign in with your email and password.',
+  },
+  'sys-admin': {
+    path: '/sys-admin',
+    title: 'SysAdmin Registration',
+    sub: 'Fill in your details. The first SysAdmin is active at once. Later SysAdmins are verified by an existing SysAdmin.',
+    verifier: 'an existing SysAdmin',
+    doneTitle: 'SysAdmin registration submitted',
+    activeTitle: 'SysAdmin account is active',
+    activeText:
+      'No other SysAdmin exists yet, so your account is active now. Later SysAdmins and SuperAdmins wait for your approval.',
+  },
+};
 
 interface FormData {
   fullName: string;
   email: string;
   phone: string;
+  password: string;
+  confirmPassword: string;
   terms: boolean;
 }
 
@@ -24,18 +53,22 @@ function validate(form: FormData): Errors {
   if (form.fullName.trim().length < 2) e.fullName = 'Enter at least 2 characters.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Enter a valid email address.';
   if (!/^[+\d][\d\s-]{6,}$/.test(form.phone.trim())) e.phone = 'Enter a valid phone number.';
+  if (form.password.length < 8) e.password = 'Password must be at least 8 characters.';
+  if (form.confirmPassword !== form.password) e.confirmPassword = 'Passwords do not match.';
   if (!form.terms) e.terms = 'You must accept the terms.';
   return e;
 }
 
-export default function SysAdminRegisterPage() {
+export default function AdminRegisterPage({ role }: { role: AdminRole }) {
   const navigate = useNavigate();
+  const copy = COPY[role];
   const [form, setForm] = useState<FormData>({
-    fullName: '', email: '', phone: '', terms: false,
+    fullName: '', email: '', phone: '', password: '', confirmPassword: '', terms: false,
   });
   const [errors, setErrors] = useState<Errors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
+  const [result, setResult] = useState<'active' | 'pending' | null>(null);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -47,48 +80,41 @@ export default function SysAdminRegisterPage() {
     const errs = validate(form);
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
 
-    const dup = findUserByEmailOrPhone(form.email, form.phone);
-    if (dup.byEmail) { setErrors({ email: `Email already used by ${dup.byEmail.name}.` }); return; }
-    if (dup.byPhone) { setErrors({ phone: `Phone already used by ${dup.byPhone.name}.` }); return; }
-
-    const reqs = loadRequests();
-    if (reqs.some((r) => r.status === 'pending' && r.kind === 'sys-admin' &&
-                        normalizeEmail(r.email) === normalizeEmail(form.email))) {
-      setErrors({ email: 'A SysAdmin registration with that email is already pending.' });
-      return;
-    }
-
+    setSubmitError(null);
     setSubmitting(true);
     try {
-      addRequest({
-        id: newRequestId(),
-        kind: 'sys-admin',
-        fullName: form.fullName.trim(),
+      const user = await registerUser({
         email: form.email.trim(),
-        phone: form.phone.trim(),
-        submittedAt: new Date().toISOString(),
-        status: 'pending',
+        password: form.password,
+        role,
+        fullName: form.fullName,
+        phone: form.phone,
       });
-      setDone(true);
+      setResult(user.accountStatus === 'active' ? 'active' : 'pending');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setSubmitting(false);
     }
   }
 
-  if (done) {
+  if (result) {
+    const active = result === 'active';
     return (
       <main className="sr-page">
         <Card className="sr-done">
-          <div className="sr-done__badge">Pending approval</div>
-          <h1 className="sr-done__title">SysAdmin registration submitted</h1>
+          <div className="sr-done__badge">{active ? 'Account active' : 'Pending approval'}</div>
+          <h1 className="sr-done__title">
+            {active ? copy.activeTitle : copy.doneTitle}
+          </h1>
           <p className="sr-done__text">
-            Your existing SysAdmin will review your registration and assign your{' '}
-            <strong>Admin ID</strong>. Once approved, sign in with your{' '}
-            <strong>name</strong> and the <strong>Admin ID</strong> given to you.
+            {active
+              ? copy.activeText
+              : `Your account is waiting for ${copy.verifier} to verify it. Once verified, sign in with your email and password.`}
           </p>
           <div className="sr-done__actions">
-            <Button onClick={() => navigate('/sys-admin', { replace: true })}>
-              Back to SysAdmin sign in
+            <Button onClick={() => navigate(copy.path, { replace: true })}>
+              Back to sign in
             </Button>
           </div>
         </Card>
@@ -101,12 +127,10 @@ export default function SysAdminRegisterPage() {
       <Card className="sr-card">
         <div className="sr-head">
           <div>
-            <h1 className="sr-title">SysAdmin Registration</h1>
-            <p className="sr-sub">
-              Fill in your details. An existing SysAdmin will assign your Admin ID after review.
-            </p>
+            <h1 className="sr-title">{copy.title}</h1>
+            <p className="sr-sub">{copy.sub}</p>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => navigate('/sys-admin')}>
+          <Button variant="ghost" size="sm" onClick={() => navigate(copy.path)}>
             Back to sign in
           </Button>
         </div>
@@ -133,6 +157,21 @@ export default function SysAdminRegisterPage() {
             </div>
           </div>
 
+          <div className="reg-pro__grid">
+            <div className="reg-pro__field">
+              <input type="password" className="form-input reg-pro__input" placeholder="Password (min 8 characters)"
+                value={form.password} onChange={(e) => update('password', e.target.value)}
+                aria-label="Password" autoComplete="new-password" />
+              {errors.password && <span className="form-error">{errors.password}</span>}
+            </div>
+            <div className="reg-pro__field">
+              <input type="password" className="form-input reg-pro__input" placeholder="Confirm password"
+                value={form.confirmPassword} onChange={(e) => update('confirmPassword', e.target.value)}
+                aria-label="Confirm password" autoComplete="new-password" />
+              {errors.confirmPassword && <span className="form-error">{errors.confirmPassword}</span>}
+            </div>
+          </div>
+
           <div className="reg-pro__footer">
             <label className={`reg-pro__terms ${errors.terms ? 'is-error' : ''}`}>
               <input type="checkbox" checked={form.terms}
@@ -147,6 +186,7 @@ export default function SysAdminRegisterPage() {
             </div>
           </div>
           {errors.terms && <span className="form-error">{errors.terms}</span>}
+          {submitError && <span className="form-error">{submitError}</span>}
         </form>
       </Card>
     </main>

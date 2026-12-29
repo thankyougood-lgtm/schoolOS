@@ -1,40 +1,55 @@
-import { Fragment, useState } from 'react';
-import { useFetch } from '../../lib/api';
-import { mockResults, type StudentResult } from '../../data/studentPortal';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { useFetch } from '../../lib/api';
+
+interface ApiResult {
+  exam_id: string;
+  exam_title: string;
+  attempt_id: string;
+  score: number | null;
+  status: string;
+  submitted_at: string | null;
+  published_at: string | null;
+}
+
+interface ResultsResponse {
+  results: ApiResult[];
+}
 
 export default function ResultSection() {
-  const { data, source, loading, retry } = useFetch<StudentResult[]>(
-    '/api/student/results',
-    mockResults,
-  );
-  const [openId, setOpenId] = useState<string | null>(null);
+  const { data, error, loading, retry } = useFetch<ResultsResponse>('/results');
 
-  if (loading || !data) {
+  if (loading) {
     return <div className="sp-loading">Loading results…</div>;
   }
+
+  if (error || !data) {
+    return (
+      <div className="sp-section">
+        <div className="sp-section-head">
+          <h2>Result</h2>
+          <div className="sp-head-actions">
+            <Button variant="ghost" size="sm" onClick={retry}>
+              Retry
+            </Button>
+          </div>
+        </div>
+        <Card>
+          <p className="sp-empty">{error ?? 'Could not load results.'}</p>
+        </Card>
+      </div>
+    );
+  }
+
+  const results = data.results;
 
   return (
     <div className="sp-section">
       <div className="sp-section-head">
         <h2>Result</h2>
-        <div className="sp-head-actions">
-          {source === 'fallback' && (
-            <Button variant="ghost" size="sm" onClick={retry}>
-              Retry
-            </Button>
-          )}
-        </div>
       </div>
 
-      {source === 'fallback' && (
-        <div className="sp-note">
-          Showing sample data — backend not connected yet.
-        </div>
-      )}
-
-      {data.length === 0 ? (
+      {results.length === 0 ? (
         <Card>
           <p className="sp-empty">No published results yet.</p>
         </Card>
@@ -46,50 +61,26 @@ export default function ResultSection() {
                 <tr>
                   <th>Exam</th>
                   <th>Score</th>
-                  <th>Grade</th>
+                  <th>Status</th>
                   <th>Published</th>
-                  <th></th>
                 </tr>
               </thead>
               <tbody>
-                {data.map((r) => (
-                  <Fragment key={r.id}>
-                    <tr>
-                      <td>{r.examTitle}</td>
-                      <td>
-                        {r.score} / {r.total}
-                      </td>
-                      <td>
-                        <span className="sp-badge sp-badge--approved">
-                          {r.grade}
-                        </span>
-                      </td>
-                      <td>{new Date(r.publishedAt).toLocaleDateString()}</td>
-                      <td>
-                        <div className="sp-row-actions">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setOpenId(openId === r.id ? null : r.id)
-                            }
-                          >
-                            {openId === r.id ? 'Hide' : 'View'}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                    {openId === r.id && (
-                      <tr>
-                        <td colSpan={5}>
-                          <div className="sp-note">
-                            Per-question breakdown coming from the backend.
-                            Showing summary for {r.examTitle}.
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
+                {results.map((r) => (
+                  <tr key={r.attempt_id}>
+                    <td>{r.exam_title}</td>
+                    <td>{r.score !== null ? `${r.score}%` : '—'}</td>
+                    <td>
+                      <span className="sp-badge sp-badge--approved">
+                        {r.status}
+                      </span>
+                    </td>
+                    <td>
+                      {r.published_at
+                        ? new Date(r.published_at).toLocaleDateString()
+                        : '—'}
+                    </td>
+                  </tr>
                 ))}
               </tbody>
             </table>

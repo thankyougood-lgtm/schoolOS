@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -11,6 +10,8 @@ class UserResponse(BaseModel):
 
     id: str
     email: EmailStr
+    full_name: str = ""
+    phone: str = ""
     role: Role
     status: UserStatus
     created_at: datetime
@@ -19,7 +20,28 @@ class UserResponse(BaseModel):
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
-    role: Role = Role.STUDENT
+    # No default: the client must ask the user for a role on purpose.
+    role: Role
+    full_name: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=32)
+
+
+class AdminUserCreate(BaseModel):
+    email: EmailStr
+    full_name: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=32)
+    role: Role
+
+
+class PasswordResetResponse(BaseModel):
+    # Shown once to the admin, then never stored in plain text.
+    password: str
+
+
+class AdminUserCreated(BaseModel):
+    user: UserResponse
+    # Shown once to the admin, then never stored in plain text.
+    password: str
 
 
 class LoginRequest(BaseModel):
@@ -191,24 +213,3 @@ class PlatformCodeRequest(BaseModel):
 
 class PlatformUnlockRequest(BaseModel):
     code: str = Field(min_length=1)
-
-
-class DisputeResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    attempt_id: str
-    question_id: str | None
-    student_id: str
-    status: str
-    thread: list[dict[str, Any]]
-
-
-class VerificationDocResponse(BaseModel):
-    token: str
-    url: str
-    issued_at: datetime
-
-
-class RoleUpdateRequest(BaseModel):
-    role: Role

@@ -10,3 +10,4 @@ dist-ssr/
 src.old.*/
 frontend.backup.*/
 schoolOS/
+backend/*.db

@@ -71,12 +71,6 @@ function clearSubmission(userId: string): void {
   localStorage.removeItem(userRegKey(userId));
 }
 
-function generateStudentId() {
-  const year = new Date().getFullYear();
-  const digits = Math.floor(1000 + Math.random() * 9000);
-  return `STU-${year}-${digits}`;
-}
-
 function generateToken() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const part = (n: number) =>

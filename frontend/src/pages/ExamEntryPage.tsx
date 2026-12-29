@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Icon, type IconName } from '../components/ui/Icon';
+import { Icon } from '../components/ui/Icon';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { PageContainer } from '../components/layout/PageContainer';
 import { useAuth } from '../lib/useAuth';
 import {
   loadCoursesForTeacher,
@@ -60,6 +61,21 @@ export default function ExamEntryPage() {
   function handleSignOut() {
     signOut();
     navigate('/', { replace: true });
+  }
+
+  if (user?.role !== 'teacher') {
+    return (
+      <PageContainer>
+        <Card>
+          <h1 style={{ marginTop: 0, fontSize: 20 }}>Teacher access required</h1>
+          <p style={{ color: 'var(--text-muted)' }}>
+            Exam Entry is for teachers only. Sign out and sign in with a teacher
+            account.
+          </p>
+          <Button onClick={handleSignOut}>Sign Out</Button>
+        </Card>
+      </PageContainer>
+    );
   }
 
   return (

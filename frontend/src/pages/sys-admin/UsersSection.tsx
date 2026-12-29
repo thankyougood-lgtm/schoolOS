@@ -1,18 +1,15 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { useAuth } from '../../lib/useAuth';
 import {
-  loadAllUsers,
-  saveAllUsers,
-  findUserByEmailOrPhone,
-  DEMO_PASSWORD,
-  type User,
-  type Role,
-  type AccountStatus,
-} from '../../data/auth';
-import { logAudit } from '../../data/superAdmin';
+  apiFetch,
+  createAdminUser,
+  resetUserPassword,
+  type ApiUser,
+} from '../../lib/authApi';
+import type { Role } from '../../data/auth';
 
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'student', label: 'Student' },
@@ -21,35 +18,89 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'sys-admin', label: 'SysAdmin' },
 ];
 
-const STATUS_OPTIONS: { value: AccountStatus; label: string }[] = [
+const STATUS_OPTIONS: { value: ApiUser['status']; label: string }[] = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Pending' },
   { value: 'disabled', label: 'Disabled' },
 ];
 
+const ROLE_LABELS: Record<ApiUser['role'], string> = {
+  student: 'Student',
+  teacher: 'Teacher',
+  super_admin: 'SuperAdmin',
+  system_admin: 'SysAdmin',
+};
+
+function toApiRole(role: Role): ApiUser['role'] {
+  if (role === 'super-admin') return 'super_admin';
+  if (role === 'sys-admin') return 'system_admin';
+  return role;
+}
+
+function displayName(user: ApiUser): string {
+  return user.full_name || user.email.split('@')[0];
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as {
+      error?: { message?: string };
+    };
+    if (body.error?.message) return body.error.message;
+  } catch {
+    // Keep the generic message when the body is not JSON.
+  }
+  return `Request failed (${response.status})`;
+}
+
 export default function UsersSection() {
   const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState<User[]>(() => loadAllUsers());
-  const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [users, setUsers] = useState<ApiUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [roleFilter, setRoleFilter] = useState<'' | Role>('');
+  const [statusFilter, setStatusFilter] = useState<'' | ApiUser['status']>('');
   const [showNew, setShowNew] = useState(false);
-  const [resetTarget, setResetTarget] = useState<{ user: User; password: string } | null>(null);
-  const [disableTarget, setDisableTarget] = useState<User | null>(null);
+  const [resetTarget, setResetTarget] = useState<{ user: ApiUser; password: string } | null>(
+    null,
+  );
+  const [disableTarget, setDisableTarget] = useState<ApiUser | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newRole, setNewRole] = useState<Role>('teacher');
-  const [newSubject, setNewSubject] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  function refresh() { setUsers(loadAllUsers()); }
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await apiFetch('/admin/users');
+      if (!response.ok) throw new Error(await errorMessage(response));
+      setUsers((await response.json()) as ApiUser[]);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Could not load users.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  function flash(message: string) {
+    setNotice(message);
+    setTimeout(() => setNotice(null), 3000);
+  }
 
   const filtered = users.filter(
     (u) =>
-      (!roleFilter || u.role === roleFilter) &&
-      (!statusFilter || u.accountStatus === statusFilter),
+      (!roleFilter || u.role === toApiRole(roleFilter)) &&
+      (!statusFilter || u.status === statusFilter),
   );
 
   function openNewAccount() {
@@ -57,14 +108,16 @@ export default function UsersSection() {
     setNewEmail('');
     setNewPhone('');
     setNewRole('teacher');
-    setNewSubject('');
     setFormError(null);
     setShowNew(true);
   }
 
-  function createAccount() {
+  async function createAccount() {
     setFormError(null);
-    if (newName.trim().length < 2) { setFormError('Name must be at least 2 characters.'); return; }
+    if (newName.trim().length < 2) {
+      setFormError('Name must be at least 2 characters.');
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
       setFormError('Enter a valid email address.');
       return;
@@ -74,94 +127,49 @@ export default function UsersSection() {
       return;
     }
 
-    const dup = findUserByEmailOrPhone(newEmail, newPhone);
-    if (dup.byEmail) {
-      setFormError(
-        `Email "${newEmail.trim()}" is already used by ${dup.byEmail.name}.`,
-      );
-      return;
-    }
-    if (dup.byPhone) {
-      setFormError(
-        `Phone "${newPhone.trim()}" is already used by ${dup.byPhone.name}.`,
-      );
-      return;
-    }
-
-    const prefix =
-      newRole === 'teacher' ? 'T' :
-      newRole === 'student' ? 'STU' :
-      newRole === 'super-admin' ? 'SA' : 'SY';
-    const suffix =
-      Date.now().toString().slice(-4) +
-      Math.random().toString(36).slice(2, 4).toUpperCase();
-    const newUser: User = {
-      id: `${prefix}-${suffix}`,
-      name: newName.trim(),
-      email: newEmail.trim(),
-      phone: newPhone.trim(),
-      role: newRole,
-      subject: newRole === 'teacher' && newSubject.trim() ? newSubject.trim() : undefined,
-      accountStatus: 'active',
-      createdAt: new Date().toISOString(),
-    };
-    saveAllUsers([newUser, ...loadAllUsers()]);
-    if (currentUser) {
-      logAudit(currentUser, 'user.create', 'user', newUser.id, {
-        name: newUser.name,
-        email: newUser.email,
-        phone: newUser.phone,
-        role: newUser.role,
+    setBusy(true);
+    try {
+      const created = await createAdminUser({
+        email: newEmail,
+        fullName: newName,
+        phone: newPhone,
+        role: newRole,
       });
+      setShowNew(false);
+      setResetTarget({ user: created.user, password: created.password });
+      await refresh();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not create the account.');
+    } finally {
+      setBusy(false);
     }
-    refresh();
-    setShowNew(false);
-    setResetTarget({ user: newUser, password: DEMO_PASSWORD });
   }
 
-  function resetPassword(u: User) {
-    if (currentUser) {
-      logAudit(currentUser, 'user.resetPassword', 'user', u.id, {
-        name: u.name,
-        email: u.email,
-      });
+  async function resetPassword(u: ApiUser) {
+    setBusy(true);
+    try {
+      const password = await resetUserPassword(u.id);
+      setResetTarget({ user: u, password });
+    } catch (error) {
+      flash(error instanceof Error ? error.message : 'Could not reset the password.');
+    } finally {
+      setBusy(false);
     }
-    setResetTarget({ user: u, password: DEMO_PASSWORD });
   }
 
-  function disableUser(u: User) {
-    saveAllUsers(
-      loadAllUsers().map((x) =>
-        x.id === u.id ? { ...x, accountStatus: 'disabled' as const } : x,
-      ),
-    );
-    if (currentUser) {
-      logAudit(currentUser, 'user.disable', 'user', u.id, {
-        name: u.name,
-        email: u.email,
-      });
+  async function setAccountStatus(u: ApiUser, action: 'disable' | 'enable') {
+    setBusy(true);
+    try {
+      const response = await apiFetch(`/admin/users/${u.id}/${action}`, { method: 'POST' });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      flash(`${action === 'disable' ? 'Disabled' : 'Enabled'} ${displayName(u)}.`);
+      await refresh();
+    } catch (error) {
+      flash(error instanceof Error ? error.message : 'Could not change the account.');
+    } finally {
+      setBusy(false);
+      setDisableTarget(null);
     }
-    refresh();
-    setDisableTarget(null);
-    setNotice(`Disabled ${u.name}.`);
-    setTimeout(() => setNotice(null), 3000);
-  }
-
-  function enableUser(u: User) {
-    saveAllUsers(
-      loadAllUsers().map((x) =>
-        x.id === u.id ? { ...x, accountStatus: 'active' as const } : x,
-      ),
-    );
-    if (currentUser) {
-      logAudit(currentUser, 'user.enable', 'user', u.id, {
-        name: u.name,
-        email: u.email,
-      });
-    }
-    refresh();
-    setNotice(`Enabled ${u.name}.`);
-    setTimeout(() => setNotice(null), 3000);
   }
 
   return (
@@ -172,7 +180,7 @@ export default function UsersSection() {
           <select
             className="form-input"
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => setRoleFilter(e.target.value as Role | '')}
             aria-label="Filter by role"
           >
             <option value="">All roles</option>
@@ -183,7 +191,7 @@ export default function UsersSection() {
           <select
             className="form-input"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => setStatusFilter(e.target.value as ApiUser['status'] | '')}
             aria-label="Filter by status"
           >
             <option value="">All status</option>
@@ -196,14 +204,17 @@ export default function UsersSection() {
       </div>
 
       <div className="sys-note">
-        <strong>Email and phone must be unique.</strong> Names can be the same.
+        <strong>Email must be unique.</strong> Names can be the same.
         SysAdmin manages auth and accounts only — no access to exams, answers,
         or results.
       </div>
 
       {notice && <div className="sys-note" role="status">{notice}</div>}
+      {loadError && <div className="sys-error" role="alert">{loadError}</div>}
 
-      {filtered.length === 0 ? (
+      {loading && users.length === 0 ? (
+        <Card><p className="sys-empty">Loading users…</p></Card>
+      ) : filtered.length === 0 ? (
         <Card><p className="sys-empty">No users match the filter.</p></Card>
       ) : (
         <Card>
@@ -211,7 +222,6 @@ export default function UsersSection() {
             <table className="sys-table">
               <thead>
                 <tr>
-                  <th>ID</th>
                   <th>Name</th>
                   <th>Email</th>
                   <th>Phone</th>
@@ -223,19 +233,15 @@ export default function UsersSection() {
               <tbody>
                 {filtered.map((u) => (
                   <tr key={u.id}>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{u.id}</td>
-                    <td>{u.name}</td>
+                    <td>{displayName(u)}</td>
                     <td>{u.email}</td>
                     <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
                       {u.phone || '—'}
                     </td>
+                    <td>{ROLE_LABELS[u.role]}</td>
                     <td>
-                      {u.role}
-                      {u.subject ? ` · ${u.subject}` : ''}
-                    </td>
-                    <td>
-                      <span className={`sys-badge sys-badge--${u.accountStatus}`}>
-                        {u.accountStatus}
+                      <span className={`sys-badge sys-badge--${u.status}`}>
+                        {u.status}
                       </span>
                     </td>
                     <td>
@@ -243,24 +249,27 @@ export default function UsersSection() {
                         <Button
                           size="sm"
                           variant="outline"
+                          disabled={busy}
                           onClick={() => resetPassword(u)}
                         >
                           Reset Password
                         </Button>
-                        {u.accountStatus === 'active' && u.id !== currentUser?.id && (
+                        {u.status === 'active' && u.id !== currentUser?.id && (
                           <Button
                             size="sm"
                             variant="ghost"
+                            disabled={busy}
                             onClick={() => setDisableTarget(u)}
                           >
                             Disable
                           </Button>
                         )}
-                        {u.accountStatus === 'disabled' && (
+                        {u.status === 'disabled' && (
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => enableUser(u)}
+                            disabled={busy}
+                            onClick={() => setAccountStatus(u, 'enable')}
                           >
                             Enable
                           </Button>
@@ -299,7 +308,7 @@ export default function UsersSection() {
           />
         </div>
         <div className="form-field">
-          <label htmlFor="nu-phone">Phone (must be unique)</label>
+          <label htmlFor="nu-phone">Phone</label>
           <input
             id="nu-phone"
             type="tel"
@@ -322,26 +331,14 @@ export default function UsersSection() {
             ))}
           </select>
         </div>
-        {newRole === 'teacher' && (
-          <div className="form-field">
-            <label htmlFor="nu-subject">Subject (optional)</label>
-            <input
-              id="nu-subject"
-              className="form-input"
-              value={newSubject}
-              onChange={(e) => setNewSubject(e.target.value)}
-              placeholder="e.g. Mathematics"
-            />
-          </div>
-        )}
         {formError && <div className="sys-error" role="alert">{formError}</div>}
         <div className="form-hint">
-          A temporary password will be shown after creation. Share it with
-          the user via a secure channel.
+          The server makes a temporary password and shows it once. Share it
+          with the user via a secure channel.
         </div>
         <div className="form-actions">
           <Button variant="ghost" onClick={() => setShowNew(false)}>Cancel</Button>
-          <Button onClick={createAccount}>Create</Button>
+          <Button onClick={createAccount} disabled={busy}>Create</Button>
         </div>
       </Modal>
 
@@ -354,14 +351,10 @@ export default function UsersSection() {
         {resetTarget && (
           <>
             <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-              Share this password with <strong>{resetTarget.user.name}</strong>{' '}
+              Share this password with <strong>{displayName(resetTarget.user)}</strong>{' '}
               ({resetTarget.user.email}). It will not be shown again.
             </p>
             <div className="sys-pin-display">{resetTarget.password}</div>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
-              Demo: password is always <code>{DEMO_PASSWORD}</code>. Real backend
-              generates a random one.
-            </p>
             <div className="form-actions">
               <Button onClick={() => setResetTarget(null)}>I&rsquo;ve copied it</Button>
             </div>
@@ -378,12 +371,17 @@ export default function UsersSection() {
         {disableTarget && (
           <>
             <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-              <strong>{disableTarget.name}</strong> ({disableTarget.email}) will
+              <strong>{displayName(disableTarget)}</strong> ({disableTarget.email}) will
               not be able to sign in until re-enabled.
             </p>
             <div className="form-actions">
               <Button variant="ghost" onClick={() => setDisableTarget(null)}>Cancel</Button>
-              <Button onClick={() => disableUser(disableTarget)}>Disable</Button>
+              <Button
+                disabled={busy}
+                onClick={() => setAccountStatus(disableTarget, 'disable')}
+              >
+                Disable
+              </Button>
             </div>
           </>
         )}

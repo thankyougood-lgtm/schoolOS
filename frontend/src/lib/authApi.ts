@@ -8,6 +8,8 @@ const REFRESH_KEY = 'chschool-refresh-token';
 export interface ApiUser {
   id: string;
   email: string;
+  full_name?: string;
+  phone?: string;
   role: 'student' | 'teacher' | 'super_admin' | 'system_admin';
   status: AccountStatus;
   created_at: string;
@@ -25,7 +27,7 @@ interface ErrorEnvelope {
   error?: { code?: string; message?: string };
 }
 
-export class AuthApiError extends Error {
+class AuthApiError extends Error {
   code: string;
   status: number;
 
@@ -37,7 +39,7 @@ export class AuthApiError extends Error {
   }
 }
 
-export function getAccessToken(): string | null {
+function getAccessToken(): string | null {
   return sessionStorage.getItem(ACCESS_KEY);
 }
 
@@ -50,13 +52,9 @@ function storeTokens(tokens: TokenResponse): void {
   sessionStorage.setItem(REFRESH_KEY, tokens.refresh_token);
 }
 
-export function clearAuthTokens(): void {
+function clearAuthTokens(): void {
   sessionStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
-}
-
-export function hasSession(): boolean {
-  return Boolean(getAccessToken());
 }
 
 function roleFromApi(role: ApiUser['role']): Role {
@@ -71,12 +69,12 @@ function roleToApi(role: Role): ApiUser['role'] {
   return role;
 }
 
-export function toAuthUser(apiUser: ApiUser): User {
+function toAuthUser(apiUser: ApiUser): User {
   return {
     id: apiUser.id,
-    name: apiUser.email.split('@')[0],
+    name: apiUser.full_name || apiUser.email.split('@')[0],
     email: apiUser.email,
-    phone: '',
+    phone: apiUser.phone ?? '',
     role: roleFromApi(apiUser.role),
     accountStatus: apiUser.status,
     createdAt: apiUser.created_at,
@@ -142,18 +140,68 @@ export async function loginWithPassword(email: string, password: string): Promis
   return toAuthUser(tokens.user);
 }
 
-export async function registerAccount(
-  email: string,
-  password: string,
-  role: Role,
-): Promise<User> {
+export interface RegisterAccountInput {
+  email: string;
+  password: string;
+  role: Role;
+  fullName?: string;
+  phone?: string;
+}
+
+export async function registerAccount({
+  email,
+  password,
+  role,
+  fullName = '',
+  phone = '',
+}: RegisterAccountInput): Promise<User> {
   const response = await fetch(`${API_BASE}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ email: email.trim(), password, role: roleToApi(role) }),
+    body: JSON.stringify({
+      email: email.trim(),
+      password,
+      role: roleToApi(role),
+      full_name: fullName.trim(),
+      phone: phone.trim(),
+    }),
   });
   if (!response.ok) throw await parseError(response);
   return toAuthUser((await response.json()) as ApiUser);
+}
+
+export interface AdminUserInput {
+  email: string;
+  fullName: string;
+  phone: string;
+  role: Role;
+}
+
+/** SysAdmin creates an account. The backend returns the temporary password once. */
+export async function createAdminUser({
+  email,
+  fullName,
+  phone,
+  role,
+}: AdminUserInput): Promise<{ user: ApiUser; password: string }> {
+  return request<{ user: ApiUser; password: string }>('/admin/users', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: email.trim(),
+      full_name: fullName.trim(),
+      phone: phone.trim(),
+      role: roleToApi(role),
+    }),
+  });
+}
+
+/** SysAdmin resets a password. The backend generates and returns it once. */
+export async function resetUserPassword(id: string): Promise<string> {
+  const body = await request<{ password: string }>(
+    `/admin/users/${id}/reset-password`,
+    { method: 'POST' },
+  );
+  return body.password;
 }
 
 export async function logoutSession(): Promise<void> {
@@ -164,10 +212,6 @@ export async function logoutSession(): Promise<void> {
   } finally {
     clearAuthTokens();
   }
-}
-
-export async function fetchCurrentUser(): Promise<User> {
-  return toAuthUser(await request<ApiUser>('/auth/me', { method: 'GET' }));
 }
 
 /** Adds the bearer token and retries once through the refresh endpoint. */

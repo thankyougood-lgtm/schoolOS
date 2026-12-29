@@ -18,10 +18,6 @@ TRANSITIONS: dict[tuple[ExamStatus, ExamStatus], frozenset[Role]] = {
 }
 
 
-def can_transition(current: ExamStatus, target: ExamStatus) -> bool:
-    return (current, target) in TRANSITIONS
-
-
 def transition_exam(
     exam: Exam,
     target: ExamStatus,

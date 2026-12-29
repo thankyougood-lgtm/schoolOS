@@ -33,10 +33,6 @@ export default function SysAdminPage() {
             You are signed in as <strong>{user?.name}</strong> ({user?.role}).
             Sign out and sign in with a SysAdmin account.
           </p>
-          <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            Demo SysAdmin: <code>sysadmin@schoolos.edu</code> /{' '}
-            <code>123456</code>
-          </p>
           <Button onClick={handleSignOut}>Sign Out</Button>
         </Card>
       </PageContainer>

@@ -9,10 +9,79 @@ from app.db import utcnow
 from app.errors import AppError
 from app.exams.access import to_iso
 from app.models import PlatformState, Role, User, UserStatus
-from app.schemas import PlatformCodeRequest, PlatformUnlockRequest, UserResponse
+from app.schemas import (
+    AdminUserCreate,
+    AdminUserCreated,
+    PasswordResetResponse,
+    PlatformCodeRequest,
+    PlatformUnlockRequest,
+    UserResponse,
+)
 from app.security.codes import generate_code, hash_code, verify_code
+from app.security.passwords import generate_password, hash_password
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+ADMIN_ROLES = {Role.SUPER_ADMIN.value, Role.SYSTEM_ADMIN.value}
+
+
+@router.get("/admins/pending", response_model=list[UserResponse])
+async def pending_admins(db: DbDep, user: SystemAdminUser) -> list[User]:
+    return list(
+        await db.scalars(
+            select(User)
+            .where(
+                User.role.in_(ADMIN_ROLES),
+                User.status == UserStatus.PENDING.value,
+            )
+            .order_by(User.email)
+        )
+    )
+
+
+async def _get_pending_admin(db: DbDep, user_id: str) -> User:
+    target = await db.get(User, user_id)
+    if target is None:
+        raise AppError(404, "not_found", "User not found")
+    if target.role not in ADMIN_ROLES:
+        raise AppError(409, "wrong_state", "Only admin accounts can be verified here")
+    if target.status != UserStatus.PENDING.value:
+        raise AppError(409, "wrong_state", "Account is not pending verification")
+    return target
+
+
+@router.post("/admins/{user_id}/approve", response_model=UserResponse)
+async def approve_admin(user_id: str, db: DbDep, user: SystemAdminUser) -> User:
+    target = await _get_pending_admin(db, user_id)
+    target.status = UserStatus.ACTIVE.value
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="admin.approved",
+        target_type="user",
+        target_id=target.id,
+        metadata={"user_id": target.id, "role": target.role},
+    )
+    await db.commit()
+    await db.refresh(target)
+    return target
+
+
+@router.post("/admins/{user_id}/reject", response_model=UserResponse)
+async def reject_admin(user_id: str, db: DbDep, user: SystemAdminUser) -> User:
+    target = await _get_pending_admin(db, user_id)
+    target.status = UserStatus.DISABLED.value
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="admin.rejected",
+        target_type="user",
+        target_id=target.id,
+        metadata={"user_id": target.id, "role": target.role},
+    )
+    await db.commit()
+    await db.refresh(target)
+    return target
 
 
 @router.get("/teachers/pending", response_model=list[UserResponse])
@@ -67,6 +136,38 @@ async def list_users(
     return list(await db.scalars(query))
 
 
+@router.post("/users", response_model=AdminUserCreated, status_code=201)
+async def create_user(
+    body: AdminUserCreate, db: DbDep, user: SystemAdminUser
+) -> AdminUserCreated:
+    email = str(body.email).strip().lower()
+    existing = await db.scalar(select(User).where(User.email == email))
+    if existing is not None:
+        raise AppError(409, "email_taken", "An account with that email already exists")
+    password = generate_password()
+    target = User(
+        email=email,
+        full_name=body.full_name.strip(),
+        phone=body.phone.strip(),
+        password_hash=hash_password(password),
+        role=body.role.value,
+        status=UserStatus.ACTIVE.value,
+    )
+    db.add(target)
+    await db.flush()
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="user.created",
+        target_type="user",
+        target_id=target.id,
+        metadata={"user_id": target.id, "role": target.role},
+    )
+    await db.commit()
+    await db.refresh(target)
+    return AdminUserCreated(user=UserResponse.model_validate(target), password=password)
+
+
 @router.post("/users/{user_id}/disable", response_model=UserResponse)
 async def disable_user(user_id: str, db: DbDep, user: SystemAdminUser) -> User:
     target = await db.get(User, user_id)
@@ -105,6 +206,29 @@ async def enable_user(user_id: str, db: DbDep, user: SystemAdminUser) -> User:
     await db.commit()
     await db.refresh(target)
     return target
+
+
+@router.post("/users/{user_id}/reset-password", response_model=PasswordResetResponse)
+async def reset_user_password(
+    user_id: str, db: DbDep, user: SystemAdminUser
+) -> PasswordResetResponse:
+    target = await db.get(User, user_id)
+    if target is None:
+        raise AppError(404, "not_found", "User not found")
+    password = generate_password()
+    target.password_hash = hash_password(password)
+    # Every session opened with the old password stops working.
+    target.token_version = (target.token_version or 0) + 1
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="user.password_reset",
+        target_type="user",
+        target_id=target.id,
+        metadata={"user_id": target.id},
+    )
+    await db.commit()
+    return PasswordResetResponse(password=password)
 
 
 async def _get_platform_state(db: DbDep) -> PlatformState | None:

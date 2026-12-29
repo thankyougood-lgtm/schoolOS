@@ -24,7 +24,6 @@ export default function CoursesSection() {
                   <th>Course</th>
                   <th>Teacher</th>
                   <th>Exams</th>
-                  <th>Students</th>
                 </tr>
               </thead>
               <tbody>
@@ -33,7 +32,6 @@ export default function CoursesSection() {
                     <td>{c.title}</td>
                     <td>{c.teacherName}</td>
                     <td>{c.examCount}</td>
-                    <td>{c.studentCount}</td>
                   </tr>
                 ))}
               </tbody>

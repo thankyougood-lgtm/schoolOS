@@ -104,11 +104,3 @@
   font-size: 11px;
 }
 
-.form-hint__list {
-  margin-top: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 11px;
-  line-height: 1.5;
-}

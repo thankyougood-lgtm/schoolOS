@@ -84,7 +84,13 @@ export default function StudentRegisterPage() {
     setSubmitError(null);
     setSubmitting(true);
     try {
-      await registerUser(form.email.trim(), form.password, 'student');
+      await registerUser({
+        email: form.email.trim(),
+        password: form.password,
+        role: 'student',
+        fullName: form.fullName,
+        phone: form.phone,
+      });
       addRequest({
         id: newRequestId(),
         kind: 'student',

@@ -10,10 +10,6 @@ export type GateRole = 'teacher' | 'super-admin' | 'sys-admin';
 
 interface RoleLoginGateProps {
   role: GateRole;
-  idLabel: string;
-  idPlaceholder: string;
-  registerPath: string;
-  registerLabel: string;
   children: ReactNode;
 }
 
@@ -23,12 +19,13 @@ const ROLE_TITLE: Record<GateRole, string> = {
   'sys-admin': 'SysAdmin',
 };
 
-export function RoleLoginGate({
-  role,
-  registerPath,
-  registerLabel,
-  children,
-}: RoleLoginGateProps) {
+const SIGN_UP_PATH: Record<GateRole, string> = {
+  teacher: '/exam-entry/register',
+  'super-admin': '/super-admin/register',
+  'sys-admin': '/sys-admin/register',
+};
+
+export function RoleLoginGate({ role, children }: RoleLoginGateProps) {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
 
@@ -143,9 +140,9 @@ export function RoleLoginGate({
           <button
             type="button"
             className="lg-admin-shortcut__btn"
-            onClick={() => navigate(registerPath)}
+            onClick={() => navigate(SIGN_UP_PATH[role])}
           >
-            {registerLabel}
+            New {title}? <strong>Register here</strong>
           </button>
         </div>
       </form>

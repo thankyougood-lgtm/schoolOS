@@ -12,6 +12,10 @@ _KEY_LENGTH = 32
 _SALT_LENGTH = 16
 _PREFIX = "scrypt"
 
+# No 0/O, 1/l/I: the password is read aloud or typed from paper.
+PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+DEFAULT_PASSWORD_LENGTH = 12
+
 
 def _b64encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
@@ -32,6 +36,11 @@ def _derive(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
         dklen=_KEY_LENGTH,
         maxmem=64 * 1024 * 1024,
     )
+
+
+def generate_password(length: int = DEFAULT_PASSWORD_LENGTH) -> str:
+    """A random temporary password for account creation and resets."""
+    return "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(length))
 
 
 def hash_password(password: str) -> str:

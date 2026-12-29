@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { loginUser } from '../../lib/api';
@@ -8,7 +8,7 @@ import { useAuth } from '../../lib/useAuth';
 
 export function StudentLoginGate({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,6 +32,8 @@ export function StudentLoginGate({ children }: { children: ReactNode }) {
         return;
       }
       saveUser(existing);
+      // Send the student straight to their own portal.
+      navigate('/student-portal', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not sign in. Try again.');
     } finally {
@@ -41,14 +43,35 @@ export function StudentLoginGate({ children }: { children: ReactNode }) {
 
   function handleCancel() { navigate('/'); }
 
-  if (user) return <>{children}</>;
+  if (user) {
+    if (user.role !== 'student') {
+      return (
+        <main className="sp-page">
+          <div className="container" style={{ maxWidth: 520 }}>
+            <div className="card">
+              <h1 style={{ margin: '0 0 8px', fontSize: 20 }}>
+                Student access required
+              </h1>
+              <p style={{ color: 'var(--text-muted)', margin: '0 0 12px' }}>
+                You are signed in as <strong>{user.name}</strong> ({user.role}).
+                Sign out and sign in with a student account.
+              </p>
+              <Button onClick={() => signOut()}>Sign Out</Button>
+            </div>
+          </div>
+        </main>
+      );
+    }
+    return <>{children}</>;
+  }
 
   return (
     <Modal open onClose={handleCancel} title="Student sign in">
       <form className="lg-form" onSubmit={handleSignIn} noValidate>
         <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-          Sign in with the <strong>email</strong> and <strong>password</strong> you
-          used to register.
+          The Student Portal is for students. Sign in with the <strong>email</strong>{' '}
+          and <strong>password</strong> you used to register, or create a new
+          student account.
         </p>
 
         <div className="form-field">
@@ -95,9 +118,13 @@ export function StudentLoginGate({ children }: { children: ReactNode }) {
             className="lg-admin-shortcut__btn"
             onClick={() => { navigate('/student-register'); }}
           >
-            New student? <strong>Register here</strong>
+            New student? <strong>Sign up here</strong>
           </button>
         </div>
+
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 12, textAlign: 'center' }}>
+          Not a student? <Link to="/login">Use the main sign in</Link>.
+        </p>
       </form>
     </Modal>
   );

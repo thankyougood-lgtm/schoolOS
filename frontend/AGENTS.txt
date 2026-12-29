@@ -113,7 +113,9 @@ Exactly four roles. SuperAdmin is a superset of Teacher. SystemAdmin is orthogon
 maintenance. SystemAdmin must never receive application-level access to exam content.
 
     Capability                                Student  Teacher    SuperAdmin  SystemAdmin
-    Register (email/password)                 yes      yes        no          no
+    Register (email/password)                 yes      yes        yes         yes
+    First SysAdmin activates at once          n/a      n/a        n/a         yes
+    Verify later SuperAdmin/SysAdmin signups  no       no         no          yes
     Approve teacher registrations             no       no         yes         no
     Create course                             no       own        yes         no
     Create/edit exam and questions (draft)    no       own        yes         no

@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import AppError
@@ -141,8 +140,3 @@ async def force_submit_if_expired(
         attempt.score = await grade_attempt(db, attempt.id)
         return True
     return False
-
-
-async def load_exam_attempts(db: AsyncSession, exam_id: str) -> list[ExamAttempt]:
-    result = await db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id))
-    return list(result)

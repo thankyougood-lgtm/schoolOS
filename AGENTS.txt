@@ -266,6 +266,9 @@ Non-negotiable for both agents. Breaking one is a bug even if tests pass.
 OWNED SURFACE
 
 - Authentication and sessions via email/password and JWT bearer tokens. No second auth path.
+- Role activation rules. Students are active at once. The first SysAdmin is active at once,
+  because no person exists to verify them. Later SysAdmins and every SuperAdmin start as
+  pending and an active SysAdmin verifies them. SuperAdmins approve pending teachers.
 - Server-side authorization on every route. Never trust a hidden UI element.
 - Exam state machine transitions and all guards between states.
 - Exam code, re-entry code, and platform code generation, hashing, validation, rotation.

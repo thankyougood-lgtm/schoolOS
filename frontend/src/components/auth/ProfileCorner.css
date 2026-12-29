@@ -44,19 +44,6 @@
   margin-top: 2px;
 }
 
-.profile-corner__badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--success) 12%, var(--bg));
-  color: var(--success);
-  border: 1px solid var(--success);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
 
 @media (max-width: 600px) {
   .profile-corner {

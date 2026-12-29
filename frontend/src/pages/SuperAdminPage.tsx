@@ -10,6 +10,7 @@ import './SuperAdminPage.css';
 const navItems: { to: string; label: string; icon: IconName }[] = [
   { to: 'release', label: 'Release Exams', icon: 'unlock' },
   { to: 'courses', label: 'Courses', icon: 'book' },
+  { to: 'teachers', label: 'Teacher Approvals', icon: 'check' },
   { to: 'students', label: 'Students', icon: 'users' },
   { to: 'disputes', label: 'Disputes', icon: 'message' },
   { to: 'audit', label: 'Audit Log', icon: 'file-text' },
@@ -33,10 +34,6 @@ export default function SuperAdminPage() {
           <p style={{ color: 'var(--text-muted)' }}>
             You are signed in as <strong>{user?.name}</strong>{' '}
             ({user?.role}). Sign out and sign in with a SuperAdmin account.
-          </p>
-          <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            Demo SuperAdmin: <code>superadmin@schoolos.edu</code> /{' '}
-            <code>123456</code>
           </p>
           <Button onClick={handleSignOut}>Sign Out</Button>
         </Card>

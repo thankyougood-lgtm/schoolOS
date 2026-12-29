@@ -1,6 +1,7 @@
 from fastapi import APIRouter, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, DbDep, SettingsDep
 from app.config import Settings
@@ -18,7 +19,41 @@ from app.security.passwords import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-SELF_REGISTER_ROLES = {Role.STUDENT, Role.TEACHER}
+SELF_REGISTER_ROLES = {Role.STUDENT, Role.TEACHER, Role.SUPER_ADMIN, Role.SYSTEM_ADMIN}
+
+
+async def _has_active_system_admin(db: AsyncSession) -> bool:
+    count = await db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(
+            User.role == Role.SYSTEM_ADMIN.value,
+            User.status == UserStatus.ACTIVE.value,
+        )
+    )
+    return bool(count)
+
+
+async def _initial_status(db: AsyncSession, role: Role) -> UserStatus:
+    if role is Role.STUDENT:
+        return UserStatus.ACTIVE
+    if role is Role.TEACHER:
+        # A SuperAdmin approves teachers later.
+        return UserStatus.PENDING
+    if role is Role.SYSTEM_ADMIN:
+        # The first SysAdmin opens the system and needs no verifier. Every
+        # later SysAdmin must be verified by an existing active SysAdmin.
+        if await _has_active_system_admin(db):
+            return UserStatus.PENDING
+        return UserStatus.ACTIVE
+    # SuperAdmins always need an existing SysAdmin to verify them.
+    if not await _has_active_system_admin(db):
+        raise AppError(
+            409,
+            "wrong_state",
+            "No system admin exists yet to verify this registration",
+        )
+    return UserStatus.PENDING
 
 
 def _token_pair(user: User, settings: Settings) -> TokenResponse:
@@ -70,15 +105,14 @@ async def register(body: RegisterRequest, db: DbDep, settings: SettingsDep) -> U
     if existing is not None:
         raise AppError(409, "email_taken", "An account with that email already exists")
 
+    initial_status = await _initial_status(db, body.role)
     user = User(
         email=email,
+        full_name=body.full_name.strip(),
+        phone=body.phone.strip(),
         password_hash=hash_password(body.password),
         role=body.role.value,
-        status=(
-            UserStatus.ACTIVE.value
-            if body.role is Role.STUDENT
-            else UserStatus.PENDING.value
-        ),
+        status=initial_status.value,
     )
     db.add(user)
     try:

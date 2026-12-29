@@ -53,11 +53,39 @@ async def test_register_creates_pending_teacher(client: AsyncClient) -> None:
     assert response.json()["status"] == "pending"
 
 
-async def test_register_rejects_admin_self_registration(client: AsyncClient) -> None:
-    response = await _register(client, role="super_admin")
+async def test_first_system_admin_activates_immediately(client: AsyncClient) -> None:
+    response = await _register(client, email="sys@example.com", role="system_admin")
 
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "forbidden"
+    assert response.status_code == 201
+    assert response.json()["role"] == "system_admin"
+    assert response.json()["status"] == "active"
+    assert (await _login(client, email="sys@example.com")).status_code == 200
+
+
+async def test_later_system_admin_waits_for_verification(client: AsyncClient) -> None:
+    assert (
+        await _register(client, email="sys@example.com", role="system_admin")
+    ).status_code == 201
+    second = await _register(client, email="sys2@example.com", role="system_admin")
+
+    assert second.status_code == 201
+    assert second.json()["status"] == "pending"
+    blocked = await _login(client, email="sys2@example.com")
+    assert blocked.status_code == 403
+
+
+async def test_super_admin_needs_existing_system_admin(client: AsyncClient) -> None:
+    response = await _register(client, email="sup@example.com", role="super_admin")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "wrong_state"
+
+    await _register(client, email="sys@example.com", role="system_admin")
+    allowed = await _register(client, email="sup@example.com", role="super_admin")
+
+    assert allowed.status_code == 201
+    assert allowed.json()["status"] == "pending"
+    assert (await _login(client, email="sup@example.com")).status_code == 403
 
 
 async def test_register_rejects_duplicate_email(client: AsyncClient) -> None:

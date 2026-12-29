@@ -111,8 +111,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3) var(--space-4);
 }
-.ee-grid-2 .form-field--full { grid-column: 1 / -1; }
-
 .ee-question {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -178,8 +176,6 @@
   color: var(--text-muted);
 }
 
-.ee-success { color: var(--success); font-size: 13px; font-weight: 600; }
-.ee-error { color: var(--danger); font-size: 13px; font-weight: 600; }
 
 .ee-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .ee-table th,
@@ -299,28 +295,8 @@
 
 /* --- Math editor additions --- */
 
-.ee-math-hint {
-  padding: 10px 14px;
-  background: var(--blue-soft);
-  border: 1px solid var(--blue);
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  color: var(--text);
-}
 
-.ee-math-hint code {
-  font-family: var(--font-mono);
-  background: var(--bg);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 12px;
-}
 
-.ee-question-head__actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
 
 .ee-preview {
   padding: 16px;
@@ -383,54 +359,11 @@
   font-weight: 700;
 }
 
-.ee-image-upload {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 
-.ee-image-upload > input[type='file'] {
-  /* visually hidden but keyboard reachable */
-}
 
-.ee-image-preview {
-  position: relative;
-  display: inline-block;
-  align-self: flex-start;
-}
 
-.ee-image-preview img {
-  max-width: 240px;
-  max-height: 160px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: #fff;
-  display: block;
-  object-fit: contain;
-}
 
-.ee-image-remove {
-  position: absolute;
-  top: -8px;
-  right: -8px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--danger);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
 
-.ee-image-remove:hover {
-  background: var(--danger);
-  color: #fff;
-}
 
 .ee-question-view__img {
   max-width: 100%;
@@ -459,9 +392,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
-  }
-  .ee-question-head__actions {
-    align-self: flex-end;
   }
 }
 

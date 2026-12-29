@@ -1,43 +1,56 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { useAuth } from '../../lib/useAuth';
-import {
-  loadPlatformPin,
-  savePlatformPin,
-  hashPin,
-  generatePin,
-  type PlatformPinState,
-} from '../../data/platformPin';
-import { logAudit } from '../../data/superAdmin';
+import { apiFetch } from '../../lib/authApi';
+
+interface PlatformStatus {
+  locked: boolean;
+  code_issued: boolean;
+}
+
+function generatePin(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
 
 export default function PlatformPinSection() {
-  const { user } = useAuth();
-  const [pinState, setPinState] = useState<PlatformPinState | null>(() =>
-    loadPlatformPin(),
-  );
+  const [status, setStatus] = useState<PlatformStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  function generateNew() {
-    if (!user) return;
+  const loadStatus = useCallback(async () => {
+    try {
+      const res = await apiFetch('/admin/platform/status');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setStatus((await res.json()) as PlatformStatus);
+      setError(null);
+    } catch {
+      setError('Could not load the platform PIN status.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  async function generateNew() {
+    setBusy(true);
+    setError(null);
     const pin = generatePin();
-    const next: PlatformPinState = {
-      hash: hashPin(pin),
-      rotatedAt: new Date().toISOString(),
-      rotatedBy: user.id,
-      rotatedByName: user.name,
-    };
-    savePlatformPin(next);
-    logAudit(
-      user,
-      pinState ? 'platform.pin.rotate' : 'platform.pin.create',
-      'platform',
-      'pin',
-      {},
-    );
-    setPinState(next);
-    setReveal(pin);
+    try {
+      const res = await apiFetch('/admin/platform/code', {
+        method: 'POST',
+        body: JSON.stringify({ code: pin }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setReveal(pin);
+      await loadStatus();
+    } catch {
+      setError('Could not generate a new platform PIN.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -53,20 +66,28 @@ export default function PlatformPinSection() {
         Start.
       </div>
 
+      {error && (
+        <div className="sys-error" role="alert">{error}</div>
+      )}
+
       <Card>
-        {pinState ? (
+        {!status ? (
+          <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+            Loading platform PIN status…
+          </p>
+        ) : status.code_issued ? (
           <>
             <p style={{ marginTop: 0 }}>
-              <strong>Platform PIN is active.</strong> Last rotated{' '}
-              {new Date(pinState.rotatedAt).toLocaleString()} by{' '}
-              {pinState.rotatedByName}.
+              <strong>Platform PIN is active.</strong>
             </p>
             <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
               The PIN is hashed — it cannot be viewed. Rotate to generate a
               new one.
             </p>
             <div className="sys-row-actions" style={{ marginTop: 12, justifyContent: 'flex-start' }}>
-              <Button onClick={generateNew}>Rotate PIN</Button>
+              <Button onClick={() => void generateNew()} disabled={busy}>
+                {busy ? 'Generating…' : 'Rotate PIN'}
+              </Button>
             </div>
           </>
         ) : (
@@ -76,7 +97,9 @@ export default function PlatformPinSection() {
               platform-level authentication.
             </p>
             <div className="sys-row-actions" style={{ marginTop: 12, justifyContent: 'flex-start' }}>
-              <Button onClick={generateNew}>Generate PIN</Button>
+              <Button onClick={() => void generateNew()} disabled={busy}>
+                {busy ? 'Generating…' : 'Generate PIN'}
+              </Button>
             </div>
           </>
         )}
@@ -84,8 +107,7 @@ export default function PlatformPinSection() {
 
       <div className="sys-note">
         <strong>Note:</strong> PIN enforcement on SuperAdmin&rsquo;s Start
-        action is not wired yet. Say the word and I&rsquo;ll add it — SuperAdmin
-        will be required to enter the current PIN to start an exam.
+        action is not wired yet.
       </div>
 
       <Modal
@@ -100,10 +122,6 @@ export default function PlatformPinSection() {
               <strong>not</strong> be shown again.
             </p>
             <div className="sys-pin-display">{reveal}</div>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
-              Real backend: stored as a hash. Only the person who generated it
-              sees the plaintext once.
-            </p>
             <div className="form-actions">
               <Button onClick={() => setReveal(null)}>I&rsquo;ve copied it</Button>
             </div>

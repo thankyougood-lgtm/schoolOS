@@ -2,9 +2,7 @@ import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { Button } from '../components/ui/Button';
-import { useFetch } from '../lib/api';
 import { useAuth } from '../lib/useAuth';
-import { mockProfile, type StudentProfile } from '../data/studentPortal';
 import './StudentPortalPage.css';
 
 interface SectionNav {
@@ -26,10 +24,6 @@ export default function StudentPortalPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, signOut } = useAuth();
-  const { data: profile } = useFetch<StudentProfile>(
-    '/api/student/me',
-    mockProfile,
-  );
 
   const isPending = user?.accountStatus === 'pending';
   const sections = isPending
@@ -43,7 +37,7 @@ export default function StudentPortalPage() {
     }
   }, [isPending, location.pathname, navigate]);
 
-  const displayName = user?.name ?? profile?.fullName ?? 'Student';
+  const displayName = user?.name ?? 'Student';
   const initials = displayName
     .split(' ')
     .map((p) => p[0])
@@ -88,7 +82,7 @@ export default function StudentPortalPage() {
                 </span>
                 <div>
                   <div className="sp-name">{displayName}</div>
-                  <div className="sp-id">{user?.id ?? profile?.id ?? ''}</div>
+                  <div className="sp-id">{user?.id ?? ''}</div>
                 </div>
               </div>
               <Button variant="outline" size="sm" onClick={handleSignOut}>

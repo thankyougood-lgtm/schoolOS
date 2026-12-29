@@ -9,7 +9,7 @@ import {
   type ExamStatus,
   type TeacherExam,
 } from '../../data/examEntry';
-import { ALL_DEMO_USERS } from '../../data/auth';
+import { loadAllUsers } from '../../data/auth';
 import { logAudit, generateExamCode } from '../../data/superAdmin';
 
 const RELEASE_STATUSES: ExamStatus[] = ['scheduled', 'armed', 'live', 'ended'];
@@ -35,7 +35,7 @@ export default function ReleaseExamsSection() {
   const filtered = filter ? visible.filter((e) => e.status === filter) : visible;
 
   function teacherName(teacherId: string) {
-    return ALL_DEMO_USERS.find((u) => u.id === teacherId)?.name ?? 'Unknown';
+    return loadAllUsers().find((u) => u.id === teacherId)?.name ?? 'Unknown';
   }
 
   function refresh() {
@@ -359,9 +359,6 @@ export default function ReleaseExamsSection() {
               is shown in plaintext — it will not be visible again.
             </p>
             <div className="sa-exam-code">{issuedCode.code}</div>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
-              Real backend: store hashed, only relay to students.
-            </p>
             <div className="form-actions">
               <Button onClick={() => setIssuedCode(null)}>Done</Button>
             </div>

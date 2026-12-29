@@ -15,6 +15,7 @@ import StudentsResultSection from '../pages/exam-entry/StudentsResultSection';
 import SuperAdminPage from '../pages/SuperAdminPage';
 import ReleaseExamsSection from '../pages/super-admin/ReleaseExamsSection';
 import CoursesSection from '../pages/super-admin/CoursesSection';
+import TeacherApprovalsSection from '../pages/super-admin/TeacherApprovalsSection';
 import StudentsSection from '../pages/super-admin/StudentsSection';
 import DisputesSection from '../pages/super-admin/DisputesSection';
 import AuditLogSection from '../pages/super-admin/AuditLogSection';
@@ -28,12 +29,11 @@ import PlatformPinSection from '../pages/sys-admin/PlatformPinSection';
 import SettingsPage from '../pages/SettingsPage';
 import AboutPage from '../pages/AboutPage';
 import SignUpPage from '../pages/SignUpPage';
-import { LoginGate } from '../components/auth/LoginGate';
+import LoginPage from '../pages/LoginPage';
 import { StudentLoginGate } from '../components/auth/StudentLoginGate';
 import { RoleLoginGate } from '../components/auth/RoleLoginGate';
 import TeacherRegisterPage from '../pages/TeacherRegisterPage';
-import SuperAdminRegisterPage from '../pages/SuperAdminRegisterPage';
-import SysAdminRegisterPage from '../pages/SysAdminRegisterPage';
+import AdminRegisterPage from '../pages/AdminRegisterPage';
 
 export function AppRoutes() {
   return (
@@ -43,8 +43,8 @@ export function AppRoutes() {
       {/* Public register pages */}
       <Route path="/student-register" element={<StudentRegisterPage />} />
       <Route path="/exam-entry/register" element={<TeacherRegisterPage />} />
-      <Route path="/super-admin/register" element={<SuperAdminRegisterPage />} />
-      <Route path="/sys-admin/register" element={<SysAdminRegisterPage />} />
+      <Route path="/super-admin/register" element={<AdminRegisterPage role="super-admin" />} />
+      <Route path="/sys-admin/register" element={<AdminRegisterPage role="sys-admin" />} />
 
       <Route
         path="/student-portal"
@@ -66,13 +66,7 @@ export function AppRoutes() {
       <Route
         path="/exam-entry"
         element={
-          <RoleLoginGate
-            role="teacher"
-            idLabel="Teacher ID"
-            idPlaceholder="e.g. 100004"
-            registerPath="/exam-entry/register"
-            registerLabel="New teacher? Register here"
-          >
+          <RoleLoginGate role="teacher">
             <ExamEntryPage />
           </RoleLoginGate>
         }
@@ -86,13 +80,7 @@ export function AppRoutes() {
       <Route
         path="/super-admin"
         element={
-          <RoleLoginGate
-            role="super-admin"
-            idLabel="Admin ID"
-            idPlaceholder="e.g. 200002"
-            registerPath="/super-admin/register"
-            registerLabel="New SuperAdmin? Register here"
-          >
+          <RoleLoginGate role="super-admin">
             <SuperAdminPage />
           </RoleLoginGate>
         }
@@ -100,6 +88,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="release" replace />} />
         <Route path="release" element={<ReleaseExamsSection />} />
         <Route path="courses" element={<CoursesSection />} />
+        <Route path="teachers" element={<TeacherApprovalsSection />} />
         <Route path="students" element={<StudentsSection />} />
         <Route path="disputes" element={<DisputesSection />} />
         <Route path="audit" element={<AuditLogSection />} />
@@ -109,13 +98,7 @@ export function AppRoutes() {
       <Route
         path="/sys-admin"
         element={
-          <RoleLoginGate
-            role="sys-admin"
-            idLabel="Admin ID"
-            idPlaceholder="e.g. 300001"
-            registerPath="/sys-admin/register"
-            registerLabel="New SysAdmin? Register here"
-          >
+          <RoleLoginGate role="sys-admin">
             <SysAdminPage />
           </RoleLoginGate>
         }
@@ -132,6 +115,7 @@ export function AppRoutes() {
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/sign-up" element={<SignUpPage />} />
+      <Route path="/login" element={<LoginPage />} />
       <Route path="*" element={<HomePage />} />
     </Routes>
   );

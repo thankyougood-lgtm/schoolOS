@@ -2,9 +2,10 @@ import type { ReactNode } from 'react';
 
 export type IconName =
   | 'house' | 'users' | 'pencil' | 'shield' | 'gear' | 'info' | 'book'
-  | 'moon' | 'sun' | 'menu' | 'arrow-right' | 'check' | 'alert'
+  | 'moon' | 'sun' | 'menu' | 'x' | 'check' | 'alert'
   | 'plus' | 'list' | 'eye' | 'image' | 'chart'
-  | 'clock' | 'play' | 'stop' | 'unlock' | 'message' | 'file-text';
+  | 'unlock' | 'message' | 'file-text'
+  | 'chevron-down';
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
   house: (<><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /></>),
@@ -17,7 +18,7 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   moon: <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />,
   sun: (<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></>),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
-  'arrow-right': (<><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>),
+  x: (<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>),
   check: <path d="m5 13 4 4L19 7" />,
   alert: (<><path d="M12 9v4" /><path d="M12 17h.01" /><circle cx="12" cy="12" r="10" /></>),
   plus: (<><path d="M12 5v14" /><path d="M5 12h14" /></>),
@@ -25,12 +26,10 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   eye: (<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>),
   image: (<><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>),
   chart: (<><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></>),
-  clock: (<><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>),
-  play: <path d="m6 4 14 8-14 8Z" />,
-  stop: <rect x="6" y="6" width="12" height="12" rx="1" />,
   unlock: (<><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></>),
   message: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />,
   'file-text': (<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M16 13H8" /><path d="M16 17H8" /><path d="M10 9H8" /></>),
+  'chevron-down': <path d="m6 9 6 6 6-6" />,
 };
 
 export function Icon({

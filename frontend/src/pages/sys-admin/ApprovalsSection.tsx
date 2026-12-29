@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -22,6 +22,15 @@ import {
   type Course,
 } from '../../data/courses';
 import { logAudit } from '../../data/superAdmin';
+import { apiFetch } from '../../lib/authApi';
+
+interface AdminRequest {
+  id: string;
+  email: string;
+  role: 'super_admin' | 'system_admin';
+  status: string;
+  created_at: string;
+}
 
 function generateToken() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -45,10 +54,37 @@ export default function ApprovalsSection() {
   const [rejectReqTarget, setRejectReqTarget] = useState<RegistrationRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [adminRequests, setAdminRequests] = useState<AdminRequest[]>([]);
+  const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
+
   const studentReqs = allRequests.filter((r) => r.kind === 'student');
-  const teacherReqs = allRequests.filter((r) => r.kind === 'teacher');
-  const saReqs = allRequests.filter((r) => r.kind === 'super-admin');
-  const sysReqs = allRequests.filter((r) => r.kind === 'sys-admin');
+
+  const loadAdminRequests = useCallback(async () => {
+    try {
+      const res = await apiFetch('/admin/admins/pending');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setAdminRequests((await res.json()) as AdminRequest[]);
+      setAdminLoadError(null);
+    } catch {
+      setAdminLoadError('Could not load admin verification requests from the server.');
+    }
+  }, []);
+
+  useEffect(() => { void loadAdminRequests(); }, [loadAdminRequests]);
+
+  async function verifyAdmin(id: string, action: 'approve' | 'reject') {
+    let message: string;
+    try {
+      const res = await apiFetch(`/admin/admins/${id}/${action}`, { method: 'POST' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      message = action === 'approve' ? 'Admin account verified.' : 'Admin registration rejected.';
+    } catch {
+      message = 'Could not update the admin account.';
+    }
+    await loadAdminRequests();
+    setNotice(message);
+    setTimeout(() => setNotice(null), 4000);
+  }
 
   function refresh() {
     setPendingUsers(loadAllUsers().filter((u) => u.accountStatus === 'pending'));
@@ -345,17 +381,56 @@ export default function ApprovalsSection() {
       <div className="sys-section-head" style={{ marginTop: 4 }}>
         <h2 style={{ fontSize: 15 }}>Teacher Registration Requests</h2>
       </div>
-      {renderRequestTable(teacherReqs, 'teacher')}
+      <Card>
+        <p className="sys-empty">
+          Teacher sign-ups are approved by a SuperAdmin on the Teacher Approvals page.
+        </p>
+      </Card>
 
       <div className="sys-section-head" style={{ marginTop: 4 }}>
-        <h2 style={{ fontSize: 15 }}>SuperAdmin Registration Requests</h2>
+        <h2 style={{ fontSize: 15 }}>Admin Verification Requests</h2>
       </div>
-      {renderRequestTable(saReqs, 'super-admin')}
-
-      <div className="sys-section-head" style={{ marginTop: 4 }}>
-        <h2 style={{ fontSize: 15 }}>SysAdmin Registration Requests</h2>
-      </div>
-      {renderRequestTable(sysReqs, 'sys-admin')}
+      {adminLoadError ? (
+        <Card><p className="sys-empty">{adminLoadError}</p></Card>
+      ) : adminRequests.length === 0 ? (
+        <Card><p className="sys-empty">No admin accounts are waiting for verification.</p></Card>
+      ) : (
+        <Card>
+          <div className="sys-table-wrap">
+            <table className="sys-table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Registered</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {adminRequests.map((u) => (
+                  <tr key={u.id}>
+                    <td>{u.email}</td>
+                    <td>{u.role === 'super_admin' ? 'SuperAdmin' : 'SysAdmin'}</td>
+                    <td style={{ fontSize: 12 }}>
+                      {new Date(u.created_at).toLocaleDateString()}
+                    </td>
+                    <td>
+                      <div className="sys-row-actions">
+                        <Button size="sm" onClick={() => void verifyAdmin(u.id, 'approve')}>
+                          Verify
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => void verifyAdmin(u.id, 'reject')}>
+                          Reject
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <div className="sys-section-head" style={{ marginTop: 4 }}>
         <h2 style={{ fontSize: 15 }}>Pending User Accounts</h2>
