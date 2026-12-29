@@ -1,10 +1,8 @@
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.auth.base import WorkOSUser
 from app.db import new_id
 from app.models import (
     AttemptStatus,
@@ -18,13 +16,20 @@ from app.models import (
     UserStatus,
 )
 from app.security.codes import hash_code
+from app.security.jwt import create_access_token
+
+TEST_JWT_SECRET = "test-jwt-secret-value"
 
 
-def login(client: AsyncClient, auth_service: Any, user: User) -> str:
-    sealed = f"sealed-{user.id}"
-    auth_service.sessions[sealed] = WorkOSUser(id=user.google_sub, email=user.email)
-    client.cookies.set("wos_session", sealed)
-    return sealed
+def login(client: AsyncClient, user: User) -> str:
+    token = create_access_token(
+        user_id=user.id,
+        role=user.role,
+        token_version=user.token_version or 0,
+        secret=TEST_JWT_SECRET,
+    )
+    client.headers["Authorization"] = f"Bearer {token}"
+    return token
 
 
 async def create_user(
@@ -37,7 +42,7 @@ async def create_user(
     user = User(
         id=new_id(),
         email=email,
-        google_sub=f"sub-{new_id()}",
+        password_hash="",
         role=role.value,
         status=status.value,
     )

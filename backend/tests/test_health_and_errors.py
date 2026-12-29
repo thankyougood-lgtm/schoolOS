@@ -20,7 +20,7 @@ async def test_unknown_route_uses_error_envelope(client: AsyncClient) -> None:
 
 
 async def test_validation_error_uses_error_envelope(client: AsyncClient) -> None:
-    response = await client.get("/auth/callback")
+    response = await client.post("/auth/login", json={"email": "not-an-email"})
 
     assert response.status_code == 400
     error = response.json()["error"]

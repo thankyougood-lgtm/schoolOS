@@ -5,22 +5,21 @@ from sqlalchemy import select
 from app.db import new_id
 from app.models import AuditEvent, Role, User, UserStatus
 
-from .conftest import FakeAuthService
 from .support import create_course, create_exam, create_user, login
 
 
 async def test_super_admin_approves_pending_teacher(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
     pending = await create_user(session_factory, Role.TEACHER, status=UserStatus.PENDING)
     active_teacher = await create_user(session_factory, Role.TEACHER)
     student = await create_user(session_factory, Role.STUDENT)
 
-    login(client, auth_service, pending)
+    login(client, pending)
     assert (await client.get("/auth/me")).status_code == 403
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     listed = await client.get("/admin/teachers/pending")
     assert [u["id"] for u in listed.json()] == [pending.id]
 
@@ -41,31 +40,31 @@ async def test_super_admin_approves_pending_teacher(
         assert event.actor_id == super_admin.id
         assert event.target_id == pending.id
 
-    login(client, auth_service, pending)
+    login(client, pending)
     assert (await client.get("/auth/me")).status_code == 200
 
 
 async def test_approval_routes_deny_other_roles(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     pending = await create_user(session_factory, Role.TEACHER, status=UserStatus.PENDING)
     for role in (Role.TEACHER, Role.STUDENT, Role.SYSTEM_ADMIN):
         actor = await create_user(session_factory, role)
-        login(client, auth_service, actor)
+        login(client, actor)
         assert (await client.get("/admin/teachers/pending")).status_code == 403
         assert (await client.post(f"/admin/teachers/{pending.id}/approve")).status_code == 403
 
 
 async def test_system_admin_manages_accounts_and_sessions(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
     student = await create_user(session_factory, Role.STUDENT, email="s@example.com")
     teacher = await create_user(session_factory, Role.TEACHER, email="t@example.com")
-    login(client, auth_service, student)
+    login(client, student)
     assert (await client.get("/auth/me")).status_code == 200
 
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     all_users = await client.get("/admin/users")
     assert all_users.status_code == 200
     assert len(all_users.json()) == 3
@@ -79,13 +78,13 @@ async def test_system_admin_manages_accounts_and_sessions(
     assert disabled.json()["status"] == "disabled"
 
     # Disabling an account blocks the existing session immediately.
-    login(client, auth_service, student)
+    login(client, student)
     assert (await client.get("/auth/me")).status_code == 403
     assert (
         await client.post("/attempts/start/x", json={"exam_code": "EXAMCODE"})
     ).status_code == 403
 
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     self_disable = await client.post(f"/admin/users/{system_admin.id}/disable")
     assert self_disable.status_code == 409
     enabled = await client.post(f"/admin/users/{teacher.id}/enable")
@@ -103,17 +102,17 @@ async def test_system_admin_manages_accounts_and_sessions(
 
 
 async def test_super_admin_cannot_use_system_admin_user_routes(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     assert (await client.get("/admin/users")).status_code == 403
     assert (await client.post(f"/admin/users/{student.id}/disable")).status_code == 403
 
 
 async def test_system_admin_has_no_exam_content_access(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     student = await create_user(session_factory, Role.STUDENT)
@@ -127,7 +126,7 @@ async def test_system_admin_has_no_exam_content_access(
     question = await create_question(session_factory, exam)
     attempt = await create_attempt(session_factory, exam, student, status=AttemptStatus.SUBMITTED)
 
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     assert (await client.get("/courses")).status_code == 403
     assert (await client.get(f"/exams/{exam.id}")).status_code == 403
     assert (await client.get(f"/exams/{exam.id}/questions")).status_code == 403
@@ -142,17 +141,17 @@ async def test_system_admin_has_no_exam_content_access(
 
 
 async def test_platform_code_lock_and_unlock(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.get("/admin/platform/status")).status_code == 403
 
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     status_before = await client.get("/admin/platform/status")
     assert status_before.json() == {"locked": False, "code_issued": False}
 
@@ -186,7 +185,7 @@ async def test_platform_code_lock_and_unlock(
         await client.post("/admin/platform/unlock", json={"code": "PLAT1234"})
     ).status_code == 409
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.get(f"/exams/{exam.id}")).status_code == 200
 
     async with session_factory() as session:
@@ -202,10 +201,10 @@ async def test_platform_code_lock_and_unlock(
 
 
 async def test_platform_unlock_requires_code_and_lock_state(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     not_locked = await client.post("/admin/platform/unlock", json={"code": "ANYCODE"})
     assert not_locked.status_code == 409
     assert not_locked.json()["error"]["code"] == "wrong_state"
@@ -217,10 +216,10 @@ async def test_platform_unlock_requires_code_and_lock_state(
 
 
 async def test_platform_rotated_code_invalidates_old_platform_code(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     await client.post("/admin/platform/code", json={"code": "OLDCODE1"})
     await client.post("/admin/platform/lock")
 
@@ -235,10 +234,10 @@ async def test_platform_rotated_code_invalidates_old_platform_code(
 
 
 async def test_platform_code_never_exposed_and_database_uses_hashes(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     response = await client.post("/admin/platform/code", json={"code": "SECRET99"})
     assert response.json() == {"rotated": True}
     assert "SECRET99" not in response.text
@@ -251,14 +250,14 @@ async def test_platform_code_never_exposed_and_database_uses_hashes(
         assert state.updated_at.tzinfo is not None or isinstance(state.updated_at, datetime)
 
 
-async def test_user_response_never_exposes_google_sub(
-    client, auth_service: FakeAuthService, session_factory
+async def test_user_response_never_exposes_password_hash(
+    client, session_factory
 ) -> None:
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
     await create_user(session_factory, Role.STUDENT, email="hidden@example.com")
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     response = await client.get("/admin/users")
-    assert all("google_sub" not in user for user in response.json())
+    assert all("password_hash" not in user for user in response.json())
     async with session_factory() as session:
         stored = await session.scalar(select(User).where(User.email == "hidden@example.com"))
         assert stored is not None

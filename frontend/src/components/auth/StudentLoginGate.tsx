@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
-import { loginStudentWithId } from '../../lib/api';
+import { loginUser } from '../../lib/api';
 import { saveUser } from '../../data/auth';
 import { useAuth } from '../../lib/useAuth';
 
@@ -10,31 +10,30 @@ export function StudentLoginGate({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { user } = useAuth();
 
-  const [name, setName] = useState('');
-  const [studentId, setStudentId] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSignIn(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (name.trim().length < 2) { setError('Enter your full name.'); return; }
-    if (studentId.trim().length < 3) { setError('Enter your Student ID.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (!password) { setError('Enter your password.'); return; }
+
     setSubmitting(true);
     try {
-      const existing = await loginStudentWithId(name, studentId);
+      const existing = await loginUser(email, password);
+      if (existing.role !== 'student') {
+        setError('This account is not a student account.');
+        return;
+      }
       saveUser(existing);
     } catch (err) {
-      const code = err instanceof Error ? err.message : '';
-      if (code === 'NO_ACCOUNT') {
-        setError('No account matches that name and Student ID. If you are new, register first.');
-      } else if (code === 'PENDING_APPROVAL') {
-        setError('Your account is still pending approval. Please try again later.');
-      } else if (code === 'ACCOUNT_DISABLED') {
-        setError('This account is disabled — contact your school office.');
-      } else {
-        setError('Could not sign in. Try again.');
-      }
+      setError(err instanceof Error ? err.message : 'Could not sign in. Try again.');
     } finally {
       setSubmitting(false);
     }
@@ -48,35 +47,33 @@ export function StudentLoginGate({ children }: { children: ReactNode }) {
     <Modal open onClose={handleCancel} title="Student sign in">
       <form className="lg-form" onSubmit={handleSignIn} noValidate>
         <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-          Enter the <strong>name</strong> and <strong>Student ID</strong> given
-          to you by your school.
+          Sign in with the <strong>email</strong> and <strong>password</strong> you
+          used to register.
         </p>
 
         <div className="form-field">
-          <label htmlFor="lg-s-name">Full name</label>
+          <label htmlFor="lg-s-email">Email</label>
           <input
-            id="lg-s-name"
-            type="text"
+            id="lg-s-email"
+            type="email"
             className="form-input"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Abebe K."
-            autoComplete="name"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
             autoFocus
             aria-invalid={error ? true : undefined}
           />
         </div>
 
         <div className="form-field">
-          <label htmlFor="lg-s-id">Student ID</label>
+          <label htmlFor="lg-s-password">Password</label>
           <input
-            id="lg-s-id"
-            type="text"
+            id="lg-s-password"
+            type="password"
             className="form-input"
-            value={studentId}
-            onChange={(e) => setStudentId(e.target.value)}
-            placeholder="e.g. STU-1001"
-            autoComplete="off"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
             aria-invalid={error ? true : undefined}
           />
         </div>
@@ -98,13 +95,8 @@ export function StudentLoginGate({ children }: { children: ReactNode }) {
             className="lg-admin-shortcut__btn"
             onClick={() => { navigate('/student-register'); }}
           >
-             you are New student? <strong>pleasRegister here</strong>
+            New student? <strong>Register here</strong>
           </button>
-        </div>
-
-        <div className="form-hint">
-          Demo students · <code>Abebe K.</code> / <code>STU-1001</code> ·{' '}
-          <code>Hana T.</code> / <code>STU-1002</code>
         </div>
       </form>
     </Modal>

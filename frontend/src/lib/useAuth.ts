@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AUTH_EVENT, clearUser, loadUser, type User } from '../data/auth';
+import { logoutSession } from './authApi';
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(() => loadUser());
@@ -12,6 +13,9 @@ export function useAuth() {
 
   return {
     user,
-    signOut: () => clearUser(),
+    signOut: () => {
+      void logoutSession();
+      clearUser();
+    },
   };
 }

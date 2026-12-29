@@ -3,11 +3,6 @@ import { useAuth } from '../../lib/useAuth';
 import { Button } from '../ui/Button';
 import './ProfileCorner.css';
 
-const PROVIDER_LABEL: Record<string, string> = {
-  google: 'Google',
-  apple: 'Apple',
-};
-
 export function ProfileCorner() {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
@@ -20,9 +15,6 @@ export function ProfileCorner() {
     .join('')
     .slice(0, 2)
     .toUpperCase();
-
-  const provider = user.authProvider;
-  const isVerifiedOAuth = provider === 'google' || provider === 'apple';
 
   function handleSignOut() {
     signOut();
@@ -38,14 +30,6 @@ export function ProfileCorner() {
         <div>
           <div className="profile-corner__name">
             {user.name}
-            {isVerifiedOAuth && provider && (
-              <span
-                className="profile-corner__badge"
-                title={`Verified with ${PROVIDER_LABEL[provider]}`}
-              >
-                ✓ {PROVIDER_LABEL[provider]}
-              </span>
-            )}
           </div>
           <div className="profile-corner__email">{user.email}</div>
         </div>

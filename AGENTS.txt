@@ -28,7 +28,7 @@ Fill these in before any agent work begins.
     Frontend framework: not chosen yet (deferred)
     Backend framework: FastAPI with Pydantic v2
     Database: SQLAlchemy 2 async; SQLite (aiosqlite) for local dev and tests
-    Auth: Google social login via WorkOS
+    Auth: Email + password, backend-issued JWT bearer tokens
     Test runner: pytest with pytest-asyncio and httpx
     Package manager: uv
     Hosting / deploy: not chosen yet
@@ -89,7 +89,7 @@ Never invent a command. If a needed command is absent above, ask.
 Names may follow the real schema, but every entity below must exist in some form. This
 section is shared by both agents.
 
-    User            id, email, google_sub, role, status (pending/active/disabled), created_at
+    User            id, email, password_hash, token_version, role, status (pending/active/disabled), created_at
     Course          id, teacher_id, title, description
     Exam            id, course_id, title, duration_minutes, scheduled_start, scheduled_end,
                     status, exam_code_hash, reentry_code_hash, published_at
@@ -113,7 +113,7 @@ Exactly four roles. SuperAdmin is a superset of Teacher. SystemAdmin is orthogon
 maintenance. SystemAdmin must never receive application-level access to exam content.
 
     Capability                                Student  Teacher    SuperAdmin  SystemAdmin
-    Register (Google/WorkOS)                  yes      yes        no          no
+    Register (email/password)                 yes      yes        no          no
     Approve teacher registrations             no       no         yes         no
     Create course                             no       own        yes         no
     Create/edit exam and questions (draft)    no       own        yes         no
@@ -265,7 +265,7 @@ Non-negotiable for both agents. Breaking one is a bug even if tests pass.
 
 OWNED SURFACE
 
-- Authentication and sessions via Google / WorkOS. No second auth path.
+- Authentication and sessions via email/password and JWT bearer tokens. No second auth path.
 - Server-side authorization on every route. Never trust a hidden UI element.
 - Exam state machine transitions and all guards between states.
 - Exam code, re-entry code, and platform code generation, hashing, validation, rotation.
@@ -290,8 +290,8 @@ RE-ENTRY VALIDATION
   token plus fresh server_time and remaining time.
 - Every attempt, success, and failure writes an AuditEvent. Do not log the submitted code
   value.
-- The re-entry endpoint must not accept the exam code, the platform code, or a session
-  cookie alone.
+- The re-entry endpoint must not accept the exam code, the platform code, or an
+  access token alone.
 
 API CONVENTIONS
 

@@ -10,7 +10,6 @@ from app.auth.dependencies import DbDep, SettingsDep, StudentUser
 from app.db import utcnow
 from app.errors import AppError
 from app.exams.access import (
-    EXAM_OVER_STATUSES,
     attempt_effective_end,
     attempt_is_active,
     ensure_utc,
@@ -403,7 +402,7 @@ async def reentry_attempt(
         await db.commit()
         raise AppError(409, "exam_ended", "Your time for this exam has ended")
 
-    platform_hash = await _platform_code_hash(db)
+    platform_hash = await platform_code_hash(db)
     valid = (
         verify_code(body.code, exam.reentry_code_hash)
         and not verify_code(body.code, exam.exam_code_hash)

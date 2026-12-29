@@ -12,7 +12,6 @@ def _user(role: Role) -> User:
     return User(
         id=new_id(),
         email="user@example.com",
-        google_sub="sub_1",
         role=role.value,
         status=UserStatus.ACTIVE.value,
     )

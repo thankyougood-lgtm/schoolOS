@@ -8,6 +8,7 @@ import {
   loadRequests,
 } from '../data/registrationRequests';
 import { findUserByEmailOrPhone, normalizeEmail } from '../data/auth';
+import { registerUser } from '../lib/api';
 import './StudentRegisterPage.css';
 
 interface FormData {
@@ -16,6 +17,8 @@ interface FormData {
   email: string;
   phone: string;
   courses: string[];
+  password: string;
+  confirmPassword: string;
   terms: boolean;
 }
 
@@ -31,6 +34,8 @@ function validate(form: FormData): Errors {
   if (cleanCourses.length === 0) e.courses = 'Add at least one course you will teach.';
   const lowered = cleanCourses.map((c) => c.toLowerCase());
   if (new Set(lowered).size !== lowered.length) e.courses = 'Each course must be unique.';
+  if (form.password.length < 8) e.password = 'Password must be at least 8 characters.';
+  if (form.confirmPassword !== form.password) e.confirmPassword = 'Passwords do not match.';
   if (!form.terms) e.terms = 'You must accept the terms.';
   return e;
 }
@@ -39,9 +44,10 @@ export default function TeacherRegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<FormData>({
     fullName: '', fatherName: '', email: '', phone: '',
-    courses: [''], terms: false,
+    courses: [''], password: '', confirmPassword: '', terms: false,
   });
   const [errors, setErrors] = useState<Errors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -83,8 +89,10 @@ export default function TeacherRegisterPage() {
       return;
     }
 
+    setSubmitError(null);
     setSubmitting(true);
     try {
+      await registerUser(form.email.trim(), form.password, 'teacher');
       const cleanCourses = form.courses.map((c) => c.trim()).filter(Boolean);
       addRequest({
         id: newRequestId(),
@@ -98,6 +106,8 @@ export default function TeacherRegisterPage() {
         status: 'pending',
       });
       setDone(true);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setSubmitting(false);
     }
@@ -110,9 +120,9 @@ export default function TeacherRegisterPage() {
           <div className="sr-done__badge">Pending approval</div>
           <h1 className="sr-done__title">Teacher registration submitted</h1>
           <p className="sr-done__text">
-            Your SysAdmin will review your registration and assign your{' '}
-            <strong>Teacher ID</strong>. Once approved, sign in with your{' '}
-            <strong>name</strong> and the <strong>Teacher ID</strong> given to you.
+            Your account was created and is waiting for SuperAdmin approval.
+            Once approved, sign in with your <strong>email</strong> and{' '}
+            <strong>password</strong>.
           </p>
           <div className="sr-done__actions">
             <Button onClick={() => navigate('/exam-entry', { replace: true })}>
@@ -167,6 +177,21 @@ export default function TeacherRegisterPage() {
             </div>
           </div>
 
+          <div className="reg-pro__grid">
+            <div className="reg-pro__field">
+              <input type="password" className="form-input reg-pro__input" placeholder="Password (min 8 characters)"
+                value={form.password} onChange={(e) => update('password', e.target.value)}
+                aria-label="Password" autoComplete="new-password" />
+              {errors.password && <span className="form-error">{errors.password}</span>}
+            </div>
+            <div className="reg-pro__field">
+              <input type="password" className="form-input reg-pro__input" placeholder="Confirm password"
+                value={form.confirmPassword} onChange={(e) => update('confirmPassword', e.target.value)}
+                aria-label="Confirm password" autoComplete="new-password" />
+              {errors.confirmPassword && <span className="form-error">{errors.confirmPassword}</span>}
+            </div>
+          </div>
+
           <div className="reg-pro__field">
             <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
               Courses you will teach (you can add more than one)
@@ -204,6 +229,7 @@ export default function TeacherRegisterPage() {
             </div>
           </div>
           {errors.terms && <span className="form-error">{errors.terms}</span>}
+          {submitError && <div className="form-error" role="alert">{submitError}</div>}
         </form>
       </Card>
     </main>

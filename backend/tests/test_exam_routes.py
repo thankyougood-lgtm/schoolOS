@@ -19,7 +19,6 @@ from app.models import (
 )
 from app.security.codes import verify_code
 
-from .conftest import FakeAuthService
 from .support import (
     create_attempt,
     create_course,
@@ -31,10 +30,10 @@ from .support import (
 
 
 async def test_teacher_creates_and_updates_own_course(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
-    login(client, auth_service, teacher)
+    login(client, teacher)
 
     created = await client.post("/courses", json={"title": "Biology", "description": "Cells"})
     assert created.status_code == 201
@@ -49,19 +48,19 @@ async def test_teacher_creates_and_updates_own_course(
 
 
 async def test_course_access_is_scoped_by_owner(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     other = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
 
-    login(client, auth_service, other)
+    login(client, other)
     assert (await client.get(f"/courses/{course.id}")).status_code == 403
     assert (await client.patch(f"/courses/{course.id}", json={"title": "x"})).status_code == 403
     assert (await client.get("/courses")).json() == []
 
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     assert (await client.get(f"/courses/{course.id}")).status_code == 200
     assert len((await client.get("/courses")).json()) == 1
     assert (
@@ -70,7 +69,7 @@ async def test_course_access_is_scoped_by_owner(
 
 
 async def test_student_and_system_admin_cannot_use_course_routes(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     student = await create_user(session_factory, Role.STUDENT)
     system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
@@ -78,7 +77,7 @@ async def test_student_and_system_admin_cannot_use_course_routes(
     course = await create_course(session_factory, teacher)
 
     for actor in (student, system_admin):
-        login(client, auth_service, actor)
+        login(client, actor)
         assert (await client.post("/courses", json={"title": "x"})).status_code == 403
         assert (await client.get("/courses")).status_code == 403
         assert (await client.get(f"/courses/{course.id}")).status_code == 403
@@ -86,11 +85,11 @@ async def test_student_and_system_admin_cannot_use_course_routes(
 
 
 async def test_teacher_creates_exam_and_question_in_draft(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
-    login(client, auth_service, teacher)
+    login(client, teacher)
 
     created = await client.post(
         "/exams",
@@ -141,13 +140,13 @@ async def test_teacher_creates_exam_and_question_in_draft(
 
 
 async def test_teacher_cannot_edit_exam_or_questions_outside_draft(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, status=ExamStatus.SCHEDULED)
     question = await create_question(session_factory, exam)
-    login(client, auth_service, teacher)
+    login(client, teacher)
 
     patch_exam = await client.patch(f"/exams/{exam.id}", json={"title": "new"})
     assert patch_exam.status_code == 409
@@ -169,7 +168,7 @@ async def test_teacher_cannot_edit_exam_or_questions_outside_draft(
 
 
 async def test_exam_routes_enforce_ownership_and_roles(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     other = await create_user(session_factory, Role.TEACHER)
@@ -179,7 +178,7 @@ async def test_exam_routes_enforce_ownership_and_roles(
     exam = await create_exam(session_factory, course)
     other_course = await create_course(session_factory, other)
 
-    login(client, auth_service, other)
+    login(client, other)
     assert (await client.get(f"/exams/{exam.id}")).status_code == 403
     create_in_other_course = await client.post(
         "/exams",
@@ -195,7 +194,7 @@ async def test_exam_routes_enforce_ownership_and_roles(
     assert len((await client.get("/exams")).json()) == 1
 
     for actor in (student, system_admin):
-        login(client, auth_service, actor)
+        login(client, actor)
         assert (await client.get("/exams")).status_code == 403
         assert (await client.get(f"/exams/{exam.id}")).status_code == 403
         assert (await client.get(f"/exams/{exam.id}/questions")).status_code == 403
@@ -204,7 +203,7 @@ async def test_exam_routes_enforce_ownership_and_roles(
 
 
 async def test_lifecycle_endpoints_and_role_guards(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -212,7 +211,7 @@ async def test_lifecycle_endpoints_and_role_guards(
     exam = await create_exam(session_factory, course)
     await create_question(session_factory, exam)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     start = datetime.now(UTC) + timedelta(minutes=10)
     end = start + timedelta(hours=2)
     bad_schedule = await client.post(
@@ -238,7 +237,7 @@ async def test_lifecycle_endpoints_and_role_guards(
     assert (await client.post(f"/exams/{exam.id}/start")).status_code == 403
     assert (await client.post(f"/exams/{exam.id}/end")).status_code == 403
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     assert (await client.post(f"/exams/{exam.id}/start")).status_code == 409  # wrong_state
     assert (await client.post(f"/exams/{exam.id}/arm")).json()["status"] == "armed"
     armed_still = await client.get(f"/exams/{exam.id}")
@@ -246,7 +245,7 @@ async def test_lifecycle_endpoints_and_role_guards(
     assert (await client.post(f"/exams/{exam.id}/start")).json()["status"] == "live"
     assert (await client.post(f"/exams/{exam.id}/end")).json()["status"] == "ended"
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.post(f"/exams/{exam.id}/review")).json()["status"] == "review"
     published = await client.post(f"/exams/{exam.id}/publish")
     assert published.json()["status"] == "published"
@@ -255,7 +254,7 @@ async def test_lifecycle_endpoints_and_role_guards(
 
 
 async def test_no_automatic_start_even_when_window_passed(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -269,28 +268,28 @@ async def test_no_automatic_start_even_when_window_passed(
         scheduled_end=now - timedelta(hours=1),
     )
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     assert (await client.get(f"/exams/{exam.id}")).json()["status"] == "armed"
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.post(f"/exams/{exam.id}/start")).status_code == 403
 
 
 async def test_exam_code_and_reentry_code_are_hashed_and_never_returned(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, exam_code=None, reentry_code=None)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.post(f"/exams/{exam.id}/exam-code")).status_code == 403
     reentry = await client.post(f"/exams/{exam.id}/reentry-code", json={"code": "R3ENTRY"})
     assert reentry.status_code == 200
     assert "R3ENTRY" not in reentry.text
     assert reentry.json() == {"rotated": True}
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     issued = await client.post(f"/exams/{exam.id}/exam-code")
     assert issued.status_code == 200
     assert issued.json() == {"issued": True}
@@ -303,7 +302,7 @@ async def test_exam_code_and_reentry_code_are_hashed_and_never_returned(
         old_hash = stored.reentry_code_hash
 
     # A re-entry code must not be the same value as the exam code.
-    login(client, auth_service, teacher)
+    login(client, teacher)
     async with session_factory() as session:
         stored = await session.get(Exam, exam.id)
         from app.security.codes import hash_code
@@ -328,7 +327,7 @@ async def test_exam_code_and_reentry_code_are_hashed_and_never_returned(
 
 
 async def test_extension_applies_to_cohort_and_is_audited(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -344,19 +343,19 @@ async def test_extension_applies_to_cohort_and_is_audited(
     )
     attempt = await create_attempt(session_factory, exam, student, started_at=now)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (
         await client.post(f"/exams/{exam.id}/extend", json={"seconds": 60, "reason": "x"})
     ).status_code == 403
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     extended = await client.post(
         f"/exams/{exam.id}/extend", json={"seconds": 600, "reason": "Fire alarm"}
     )
     assert extended.status_code == 200
     assert extended.json()["time_extension_seconds"] == 600
 
-    login(client, auth_service, student)
+    login(client, student)
     state = await client.get(f"/attempts/{attempt.id}")
     assert state.status_code == 200
     # 20 min window + 10 min extension = 30 min remaining, not the 60 min duration.
@@ -372,13 +371,13 @@ async def test_extension_applies_to_cohort_and_is_audited(
 
 
 async def test_extension_rejected_when_not_live(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, status=ExamStatus.ARMED)
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
 
     response = await client.post(
         f"/exams/{exam.id}/extend", json={"seconds": 60, "reason": "too early"}
@@ -388,7 +387,7 @@ async def test_extension_rejected_when_not_live(
 
 
 async def test_correction_regrades_all_attempts_and_is_audited(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     student1 = await create_user(session_factory, Role.STUDENT)
@@ -421,7 +420,7 @@ async def test_correction_regrades_all_attempts_and_is_audited(
         )
         await session.commit()
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     corrected = await client.patch(
         f"/exams/{exam.id}/questions/{question.id}",
         json={"correct_option": 0},
@@ -448,7 +447,7 @@ async def test_correction_regrades_all_attempts_and_is_audited(
 
 
 async def test_correction_after_publish_updates_student_results(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     student = await create_user(session_factory, Role.STUDENT)
@@ -472,21 +471,21 @@ async def test_correction_after_publish_updates_student_results(
         )
         await session.commit()
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     result = await client.patch(
         f"/exams/{exam.id}/questions/{question.id}", json={"correct_option": 0}
     )
     assert result.status_code == 200
     assert result.json()["regraded_attempts"] == 1
 
-    login(client, auth_service, student)
+    login(client, student)
     results = await client.get("/results")
     assert results.status_code == 200
     assert results.json()["results"][0]["score"] == 3
 
 
 async def test_results_visibility_and_export(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -495,7 +494,7 @@ async def test_results_visibility_and_export(
     exam = await create_exam(session_factory, course, status=ExamStatus.LIVE)
     question = await create_question(session_factory, exam, correct_option=1, points=4)
 
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     assert started.status_code == 201
     attempt_id = started.json()["attempt_id"]
@@ -508,14 +507,14 @@ async def test_results_visibility_and_export(
     # Results are hidden from the student before publication.
     assert (await client.get("/results")).json()["results"] == []
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     # Before exam end, results and export are not available.
     assert (await client.get(f"/exams/{exam.id}/results")).status_code == 409
     assert (await client.get(f"/exams/{exam.id}/export.xlsx")).status_code == 409
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     await client.post(f"/exams/{exam.id}/end")
-    login(client, auth_service, teacher)
+    login(client, teacher)
     results = await client.get(f"/exams/{exam.id}/results")
     assert results.status_code == 200
     body = results.json()
@@ -539,7 +538,7 @@ async def test_results_visibility_and_export(
 
     await client.post(f"/exams/{exam.id}/publish")
 
-    login(client, auth_service, student)
+    login(client, student)
     student_results = await client.get("/results")
     assert student_results.status_code == 200
     assert student_results.json()["results"][0]["score"] == 4
@@ -547,7 +546,7 @@ async def test_results_visibility_and_export(
 
 
 async def test_results_before_end_wrong_state_and_audit_log_access(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -555,12 +554,12 @@ async def test_results_before_end_wrong_state_and_audit_log_access(
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, status=ExamStatus.DRAFT)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     response = await client.get(f"/exams/{exam.id}/results")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "wrong_state"
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     log = await client.get("/admin/audit")
     assert log.status_code == 200
     assert isinstance(log.json(), list)
@@ -568,7 +567,7 @@ async def test_results_before_end_wrong_state_and_audit_log_access(
     assert (await client.delete("/admin/audit")).status_code == 405
     assert (await client.patch("/admin/audit")).status_code == 405
 
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     assert (await client.get("/admin/audit")).status_code == 403
 
 

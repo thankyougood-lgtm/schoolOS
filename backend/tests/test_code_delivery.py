@@ -3,19 +3,18 @@ from sqlalchemy import select
 from app.models import AuditEvent, Exam, ExamStatus, Role, UserStatus
 from app.security.codes import verify_code
 
-from .conftest import FakeAuthService
 from .support import create_course, create_exam, create_user, login
 
 
 async def test_super_admin_issues_and_views_exam_code(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, exam_code=None, reentry_code=None)
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     before = await client.get(f"/exams/{exam.id}/exam-code")
     assert before.status_code == 404
 
@@ -45,7 +44,7 @@ async def test_super_admin_issues_and_views_exam_code(
 
 
 async def test_exam_code_view_is_super_admin_only(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -54,25 +53,25 @@ async def test_exam_code_view_is_super_admin_only(
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course)
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     assert (await client.post(f"/exams/{exam.id}/exam-code")).status_code == 200
 
     for actor in (teacher, student, system_admin):
-        login(client, auth_service, actor)
+        login(client, actor)
         response = await client.get(f"/exams/{exam.id}/exam-code")
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "forbidden"
 
 
 async def test_teacher_sets_and_views_reentry_code_and_rotates_it(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     other_teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, exam_code="EXAMCODE", reentry_code=None)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     set_response = await client.post(f"/exams/{exam.id}/reentry-code", json={"code": "FIRSTKEY"})
     assert set_response.status_code == 200
     assert "FIRSTKEY" not in set_response.text
@@ -93,12 +92,12 @@ async def test_teacher_sets_and_views_reentry_code_and_rotates_it(
         assert not verify_code("FIRSTKEY", stored.reentry_code_hash)
         assert "SECONDKEY" not in (stored.reentry_code_encrypted or "")
 
-    login(client, auth_service, other_teacher)
+    login(client, other_teacher)
     assert (await client.get(f"/exams/{exam.id}/reentry-code")).status_code == 403
 
 
 async def test_reentry_code_viewed_by_super_admin_and_hidden_from_students(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -107,16 +106,16 @@ async def test_reentry_code_viewed_by_super_admin_and_hidden_from_students(
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, reentry_code=None)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     await client.post(f"/exams/{exam.id}/reentry-code", json={"code": "TEACHKEY"})
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     response = await client.get(f"/exams/{exam.id}/reentry-code")
     assert response.status_code == 200
     assert response.json()["reentry_code"] == "TEACHKEY"
 
     for actor in (student, system_admin):
-        login(client, auth_service, actor)
+        login(client, actor)
         assert (await client.get(f"/exams/{exam.id}/reentry-code")).status_code == 403
 
     async with session_factory() as session:
@@ -129,12 +128,12 @@ async def test_reentry_code_viewed_by_super_admin_and_hidden_from_students(
 
 
 async def test_generated_reentry_code_can_be_viewed_and_matches_hash(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, reentry_code=None)
-    login(client, auth_service, teacher)
+    login(client, teacher)
 
     rotated = await client.post(f"/exams/{exam.id}/reentry-code")
     assert rotated.json() == {"rotated": True}
@@ -146,12 +145,12 @@ async def test_generated_reentry_code_can_be_viewed_and_matches_hash(
 
 
 async def test_reveal_fails_safely_when_encrypted_copy_is_missing(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, reentry_code=None)
-    login(client, auth_service, teacher)
+    login(client, teacher)
     await client.post(f"/exams/{exam.id}/reentry-code", json={"code": "SOMEKEY1"})
 
     async with session_factory() as session:
@@ -166,7 +165,7 @@ async def test_reveal_fails_safely_when_encrypted_copy_is_missing(
 
 
 async def test_student_facing_responses_never_include_codes(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
@@ -180,15 +179,15 @@ async def test_student_facing_responses_never_include_codes(
         reentry_code=None,
     )
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     await client.post(f"/exams/{exam.id}/exam-code")
     exam_code = (await client.get(f"/exams/{exam.id}/exam-code")).json()["exam_code"]
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     await client.post(f"/exams/{exam.id}/reentry-code", json={"code": "HIDDENKEY"})
     reentry_code = (await client.get(f"/exams/{exam.id}/reentry-code")).json()["reentry_code"]
 
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": exam_code})
     assert started.status_code == 201
     attempt_id = started.json()["attempt_id"]
@@ -199,15 +198,15 @@ async def test_student_facing_responses_never_include_codes(
 
 
 async def test_pending_teacher_cannot_view_reentry_code(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     pending = await create_user(session_factory, Role.TEACHER, status=UserStatus.PENDING)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course)
-    login(client, auth_service, teacher)
+    login(client, teacher)
     await client.post(f"/exams/{exam.id}/reentry-code", json={"code": "HIDDENKEY"})
 
-    login(client, auth_service, pending)
+    login(client, pending)
     response = await client.get(f"/exams/{exam.id}/reentry-code")
     assert response.status_code == 403

@@ -6,7 +6,6 @@ from app.models import (
     Role,
 )
 
-from .conftest import FakeAuthService
 from .support import (
     create_attempt,
     create_course,
@@ -18,7 +17,7 @@ from .support import (
 
 
 async def test_practice_bank_only_serves_archived_exams(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
@@ -37,7 +36,7 @@ async def test_practice_bank_only_serves_archived_exams(
         blocked.append(await create_exam(session_factory, course, status=status))
 
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     listed = await client.get("/practice")
     assert listed.status_code == 200
     assert [e["id"] for e in listed.json()] == [archived.id]
@@ -71,20 +70,20 @@ async def test_practice_bank_only_serves_archived_exams(
 
 
 async def test_practice_bank_requires_student_role(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     course = await create_course(session_factory, teacher)
     exam = await create_exam(session_factory, course, status=ExamStatus.ARCHIVED)
     for role in (Role.TEACHER, Role.SUPER_ADMIN, Role.SYSTEM_ADMIN):
         actor = await create_user(session_factory, role)
-        login(client, auth_service, actor)
+        login(client, actor)
         assert (await client.get("/practice")).status_code == 403
         assert (await client.get(f"/practice/{exam.id}")).status_code == 403
 
 
 async def test_dispute_thread_is_append_only_and_locked_when_resolved(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     other_teacher = await create_user(session_factory, Role.TEACHER)
@@ -96,7 +95,7 @@ async def test_dispute_thread_is_append_only_and_locked_when_resolved(
     question = await create_question(session_factory, exam)
     attempt = await create_attempt(session_factory, exam, student, status=AttemptStatus.SUBMITTED)
 
-    login(client, auth_service, student)
+    login(client, student)
     created = await client.post(
         "/disputes",
         json={"attempt_id": attempt.id, "question_id": question.id, "body": "Please check"},
@@ -107,16 +106,16 @@ async def test_dispute_thread_is_append_only_and_locked_when_resolved(
     assert created.json()["thread"][0]["body"] == "Please check"
     assert created.json()["thread"][0]["role"] == "student"
 
-    login(client, auth_service, other_student)
+    login(client, other_student)
     assert (await client.get(f"/disputes/{dispute_id}")).status_code == 403
     assert (await client.get("/disputes")).json() == []
 
-    login(client, auth_service, other_teacher)
+    login(client, other_teacher)
     assert (await client.get(f"/disputes/{dispute_id}")).status_code == 403
     assert (await client.get("/disputes")).json() == []
     assert (await client.post(f"/disputes/{dispute_id}/resolve")).status_code == 403
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     listed = await client.get("/disputes")
     assert len(listed.json()) == 1
     reply = await client.post(f"/disputes/{dispute_id}/messages", json={"body": "Looking into it"})
@@ -124,11 +123,11 @@ async def test_dispute_thread_is_append_only_and_locked_when_resolved(
     assert len(reply.json()["thread"]) == 2
     assert reply.json()["thread"][0]["body"] == "Please check"
 
-    login(client, auth_service, student)
+    login(client, student)
     follow_up = await client.post(f"/disputes/{dispute_id}/messages", json={"body": "Thanks"})
     assert len(follow_up.json()["thread"]) == 3
 
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     assert (await client.get(f"/disputes/{dispute_id}")).status_code == 200
     resolved = await client.post(f"/disputes/{dispute_id}/resolve")
     assert resolved.status_code == 200
@@ -138,12 +137,12 @@ async def test_dispute_thread_is_append_only_and_locked_when_resolved(
     assert locked.status_code == 409
     assert locked.json()["error"]["code"] == "wrong_state"
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.post(f"/disputes/{dispute_id}/resolve")).status_code == 409
 
 
 async def test_dispute_creation_rules_and_access(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     student = await create_user(session_factory, Role.STUDENT)
@@ -157,7 +156,7 @@ async def test_dispute_creation_rules_and_access(
         session_factory, exam, other_student, status=AttemptStatus.SUBMITTED
     )
 
-    login(client, auth_service, student)
+    login(client, student)
     early = await client.post("/disputes", json={"attempt_id": active.id, "body": "too soon"})
     assert early.status_code == 409
     assert early.json()["error"]["code"] == "wrong_state"
@@ -176,17 +175,17 @@ async def test_dispute_creation_rules_and_access(
     blank = await client.post("/disputes", json={"attempt_id": active.id, "body": "   "})
     assert blank.status_code == 400
 
-    login(client, auth_service, system_admin)
+    login(client, system_admin)
     assert (await client.get("/disputes")).status_code == 403
 
 
 async def test_verification_document_issue_and_public_view(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     student = await create_user(session_factory, Role.STUDENT, email="ada@example.com")
     teacher = await create_user(session_factory, Role.TEACHER)
 
-    login(client, auth_service, student)
+    login(client, student)
     issued = await client.post("/verification-docs")
     assert issued.status_code == 201
     body = issued.json()
@@ -203,13 +202,13 @@ async def test_verification_document_issue_and_public_view(
     tampered = await client.get(f"/verification/{body['token']}x")
     assert tampered.status_code == 404
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     assert (await client.post("/verification-docs")).status_code == 403
     assert (await client.get("/verification-docs")).status_code == 405
 
 
 async def test_published_exam_still_serves_practice_only_after_archiving(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher = await create_user(session_factory, Role.TEACHER)
     student = await create_user(session_factory, Role.STUDENT)
@@ -217,7 +216,7 @@ async def test_published_exam_still_serves_practice_only_after_archiving(
     exam = await create_exam(session_factory, course, status=ExamStatus.PUBLISHED)
     await create_question(session_factory, exam)
 
-    login(client, auth_service, student)
+    login(client, student)
     assert (await client.get(f"/practice/{exam.id}")).status_code == 409
 
     async with session_factory() as session:

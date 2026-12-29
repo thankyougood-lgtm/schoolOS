@@ -1,83 +1,118 @@
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi import APIRouter, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from app.auth.base import WorkOSUser
-from app.auth.dependencies import AuthServiceDep, CurrentUser, DbDep, SettingsDep
-from app.auth.state import decode_state, encode_state
+from app.auth.dependencies import CurrentUser, DbDep, SettingsDep
+from app.config import Settings
 from app.errors import AppError
 from app.models import Role, User, UserStatus
-from app.schemas import UserResponse
+from app.schemas import (
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
+from app.security.jwt import create_access_token, create_refresh_token, decode_token
+from app.security.passwords import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 SELF_REGISTER_ROLES = {Role.STUDENT, Role.TEACHER}
 
 
-@router.get("/login")
-async def login(
-    auth_service: AuthServiceDep,
-    settings: SettingsDep,
-    role: Role = Role.STUDENT,
-) -> RedirectResponse:
-    if role not in SELF_REGISTER_ROLES:
-        raise AppError(403, "forbidden", "This role cannot self-register")
-
-    state = encode_state(role.value, settings.workos_cookie_password)
-    url = auth_service.get_authorization_url(settings.workos_redirect_uri, state)
-    return RedirectResponse(url=url, status_code=302)
-
-
-@router.get("/callback")
-async def callback(
-    db: DbDep,
-    auth_service: AuthServiceDep,
-    settings: SettingsDep,
-    code: str | None = None,
-    state: str | None = None,
-) -> Response:
-    if not code:
-        raise AppError(400, "validation_error", "Missing authorization code")
-
-    role_value = decode_state(state, settings.workos_cookie_password)
-    try:
-        role = Role(role_value)
-    except ValueError:
-        raise AppError(400, "validation_error", "Invalid authentication state") from None
-    if role not in SELF_REGISTER_ROLES:
-        raise AppError(403, "forbidden", "This role cannot self-register")
-
-    try:
-        result = auth_service.authenticate_with_code(code)
-    except Exception:
-        raise AppError(401, "unauthorized", "Authentication failed") from None
-
-    identity: WorkOSUser = result.user
-    user = await db.scalar(select(User).where(User.google_sub == identity.id))
-    if user is None:
-        user = User(
-            email=identity.email,
-            google_sub=identity.id,
-            role=role.value,
-            status=UserStatus.ACTIVE.value if role is Role.STUDENT else UserStatus.PENDING.value,
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-    elif user.status == UserStatus.DISABLED.value:
-        raise AppError(403, "forbidden", "Account is disabled")
-
-    payload = UserResponse.model_validate(user).model_dump(mode="json")
-    response = JSONResponse(content=payload)
-    response.set_cookie(
-        key=settings.session_cookie_name,
-        value=result.sealed_session,
-        httponly=True,
-        secure=settings.session_cookie_secure,
-        samesite="lax",
-        path="/",
+def _token_pair(user: User, settings: Settings) -> TokenResponse:
+    token_version = user.token_version or 0
+    access_token = create_access_token(
+        user_id=user.id,
+        role=user.role,
+        token_version=token_version,
+        secret=settings.jwt_secret,
+        issuer=settings.jwt_issuer,
+        ttl_seconds=settings.access_token_ttl_seconds,
     )
-    return response
+    refresh_token = create_refresh_token(
+        user_id=user.id,
+        role=user.role,
+        token_version=token_version,
+        secret=settings.jwt_secret,
+        issuer=settings.jwt_issuer,
+        ttl_seconds=settings.refresh_token_ttl_seconds,
+    )
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=settings.access_token_ttl_seconds,
+        user=UserResponse.model_validate(user),
+    )
+
+
+def _ensure_login_allowed(user: User) -> None:
+    if user.status == UserStatus.DISABLED.value:
+        raise AppError(403, "forbidden", "Account is disabled")
+    if user.status != UserStatus.ACTIVE.value:
+        raise AppError(403, "forbidden", "Account is pending approval")
+
+
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+async def register(body: RegisterRequest, db: DbDep, settings: SettingsDep) -> User:
+    if body.role not in SELF_REGISTER_ROLES:
+        raise AppError(403, "forbidden", "This role cannot self-register")
+    if len(body.password) < settings.password_min_length:
+        raise AppError(
+            400,
+            "validation_error",
+            f"Password must be at least {settings.password_min_length} characters",
+        )
+
+    email = str(body.email).strip().lower()
+    existing = await db.scalar(select(User).where(User.email == email))
+    if existing is not None:
+        raise AppError(409, "email_taken", "An account with that email already exists")
+
+    user = User(
+        email=email,
+        password_hash=hash_password(body.password),
+        role=body.role.value,
+        status=(
+            UserStatus.ACTIVE.value
+            if body.role is Role.STUDENT
+            else UserStatus.PENDING.value
+        ),
+    )
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise AppError(409, "email_taken", "An account with that email already exists") from None
+    await db.refresh(user)
+    return user
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(body: LoginRequest, db: DbDep, settings: SettingsDep) -> TokenResponse:
+    email = str(body.email).strip().lower()
+    user = await db.scalar(select(User).where(User.email == email))
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise AppError(401, "unauthorized", "Invalid email or password")
+
+    _ensure_login_allowed(user)
+    return _token_pair(user, settings)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(body: RefreshRequest, db: DbDep, settings: SettingsDep) -> TokenResponse:
+    payload = decode_token(body.refresh_token, settings.jwt_secret, settings.jwt_issuer)
+    if payload is None or payload.get("type") != "refresh":
+        raise AppError(401, "unauthorized", "Invalid or expired refresh token")
+
+    user = await db.get(User, payload.get("sub"))
+    if user is None or int(payload.get("ver", -1)) != (user.token_version or 0):
+        raise AppError(401, "unauthorized", "Invalid or expired refresh token")
+
+    _ensure_login_allowed(user)
+    return _token_pair(user, settings)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -86,7 +121,8 @@ async def me(user: CurrentUser) -> User:
 
 
 @router.post("/logout")
-async def logout(settings: SettingsDep) -> JSONResponse:
-    response = JSONResponse(content={"status": "ok"})
-    response.delete_cookie(key=settings.session_cookie_name, path="/")
-    return response
+async def logout(user: CurrentUser, db: DbDep) -> dict[str, str]:
+    # Bump the version so every access and refresh token issued before now fails.
+    user.token_version = (user.token_version or 0) + 1
+    await db.commit()
+    return {"status": "ok"}

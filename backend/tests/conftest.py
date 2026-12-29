@@ -9,43 +9,17 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.auth.base import WorkOSAuthResult, WorkOSUser
 from app.config import Settings
 from app.db import Base
 from app.main import create_app
 
-
-class FakeAuthService:
-    """Test double for the WorkOS adapter. Mirrors the real service interface."""
-
-    def __init__(self) -> None:
-        self.authorization_url = "https://auth.example.test/authorize"
-        self.code_results: dict[str, WorkOSAuthResult] = {}
-        self.sessions: dict[str, WorkOSUser] = {}
-        self.last_redirect_uri: str | None = None
-        self.last_state: str | None = None
-
-    def get_authorization_url(self, redirect_uri: str, state: str) -> str:
-        self.last_redirect_uri = redirect_uri
-        self.last_state = state
-        return f"{self.authorization_url}?redirect_uri={redirect_uri}&state={state}"
-
-    def authenticate_with_code(self, code: str) -> WorkOSAuthResult:
-        if code not in self.code_results:
-            raise RuntimeError("invalid authorization code")
-        return self.code_results[code]
-
-    def authenticate_session(self, sealed_session: str) -> WorkOSUser | None:
-        return self.sessions.get(sealed_session)
+from .support import TEST_JWT_SECRET
 
 
 def make_settings() -> Settings:
     return Settings(
         _env_file=None,
-        workos_api_key="sk_test_key",
-        workos_client_id="client_test",
-        workos_cookie_password="a" * 32,
-        workos_redirect_uri="http://testserver/auth/callback",
+        jwt_secret=TEST_JWT_SECRET,
         database_url="sqlite+aiosqlite:///:memory:",
     )
 
@@ -65,16 +39,10 @@ async def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
 
 
 @pytest_asyncio.fixture
-def auth_service() -> FakeAuthService:
-    return FakeAuthService()
-
-
-@pytest_asyncio.fixture
-async def app(session_factory, auth_service):
+async def app(session_factory):
     return create_app(
         settings=make_settings(),
         session_factory=session_factory,
-        auth_service=auth_service,
     )
 
 

@@ -1,9 +1,9 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.admin.router import router as admin_router
 from app.attempts.router import router as attempts_router
-from app.auth.base import AuthService
 from app.auth.router import router as auth_router
 from app.config import Settings, get_settings
 from app.courses.router import router as courses_router
@@ -23,7 +23,6 @@ def create_app(
     *,
     settings: Settings | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
-    auth_service: AuthService | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -34,9 +33,16 @@ def create_app(
 
     app.state.settings = settings
     app.state.session_factory = session_factory
-    app.state.auth_service = auth_service
 
     register_error_handlers(app)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
     @app.middleware("http")
     async def platform_lock_middleware(request, call_next):  # type: ignore[no-untyped-def]

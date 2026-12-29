@@ -28,7 +28,7 @@ def _user(role: Role, email: str = "user@example.com", sub: str = "sub_1") -> Us
     return User(
         id=new_id(),
         email=email,
-        google_sub=sub,
+        password_hash=sub,
         role=role.value,
         status=UserStatus.ACTIVE.value,
     )

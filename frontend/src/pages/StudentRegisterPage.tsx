@@ -11,6 +11,7 @@ import {
   findUserByEmailOrPhone,
   normalizeEmail,
 } from '../data/auth';
+import { registerUser } from '../lib/api';
 import './student-portal/RegistrationSection.css';
 import './StudentRegisterPage.css';
 
@@ -22,6 +23,8 @@ interface FormData {
   grade: string;
   guardianName: string;
   guardianPhone: string;
+  password: string;
+  confirmPassword: string;
   terms: boolean;
 }
 
@@ -39,6 +42,8 @@ function validate(form: FormData): Errors {
   if (!form.grade) e.grade = 'Select your grade.';
   if (form.guardianName.trim().length < 2) e.guardianName = 'Enter guardian name.';
   if (!/^[+\d][\d\s-]{6,}$/.test(form.guardianPhone.trim())) e.guardianPhone = 'Enter a valid phone number.';
+  if (form.password.length < 8) e.password = 'Password must be at least 8 characters.';
+  if (form.confirmPassword !== form.password) e.confirmPassword = 'Passwords do not match.';
   if (!form.terms) e.terms = 'You must accept the terms.';
   return e;
 }
@@ -47,9 +52,10 @@ export default function StudentRegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<FormData>({
     fullName: '', email: '', phone: '', dob: '', grade: '',
-    guardianName: '', guardianPhone: '', terms: false,
+    guardianName: '', guardianPhone: '', password: '', confirmPassword: '', terms: false,
   });
   const [errors, setErrors] = useState<Errors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -75,10 +81,10 @@ export default function StudentRegisterPage() {
       return;
     }
 
+    setSubmitError(null);
     setSubmitting(true);
     try {
-      // TODO: POST /api/student/registration-request
-      await new Promise((r) => setTimeout(r, 350));
+      await registerUser(form.email.trim(), form.password, 'student');
       addRequest({
         id: newRequestId(),
         kind: 'student',
@@ -93,6 +99,8 @@ export default function StudentRegisterPage() {
         status: 'pending',
       });
       setDone(true);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setSubmitting(false);
     }
@@ -102,13 +110,11 @@ export default function StudentRegisterPage() {
     return (
       <main className="sr-page">
         <Card className="sr-done">
-          <div className="sr-done__badge">Pending approval</div>
-          <h1 className="sr-done__title">Registration submitted</h1>
+          <div className="sr-done__badge">Account created</div>
+          <h1 className="sr-done__title">Registration complete</h1>
           <p className="sr-done__text">
-            Your school admin will review your registration and assign your{' '}
-            <strong>Student ID</strong>. Once approved, sign in with your{' '}
-            <strong>name</strong> and the <strong>Student ID</strong> given to
-            you.
+            Your student account is ready. Sign in with your{' '}
+            <strong>email</strong> and <strong>password</strong>.
           </p>
           <div className="sr-done__actions">
             <Button onClick={() => navigate('/student-portal', { replace: true })}>
@@ -182,6 +188,18 @@ export default function StudentRegisterPage() {
                 aria-label="Guardian phone" />
               {errors.guardianPhone && <span className="form-error">{errors.guardianPhone}</span>}
             </div>
+            <div className="reg-pro__field">
+              <input type="password" className="form-input reg-pro__input" placeholder="Password (min 8 characters)"
+                value={form.password} onChange={(e) => update('password', e.target.value)}
+                aria-label="Password" autoComplete="new-password" />
+              {errors.password && <span className="form-error">{errors.password}</span>}
+            </div>
+            <div className="reg-pro__field">
+              <input type="password" className="form-input reg-pro__input" placeholder="Confirm password"
+                value={form.confirmPassword} onChange={(e) => update('confirmPassword', e.target.value)}
+                aria-label="Confirm password" autoComplete="new-password" />
+              {errors.confirmPassword && <span className="form-error">{errors.confirmPassword}</span>}
+            </div>
           </div>
 
           <div className="reg-pro__footer">
@@ -198,6 +216,7 @@ export default function StudentRegisterPage() {
             </div>
           </div>
           {errors.terms && <span className="form-error">{errors.terms}</span>}
+          {submitError && <div className="form-error" role="alert">{submitError}</div>}
         </form>
       </Card>
     </main>

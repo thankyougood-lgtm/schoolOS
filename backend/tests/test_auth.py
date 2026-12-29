@@ -2,191 +2,197 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.auth.base import WorkOSAuthResult, WorkOSUser
 from app.models import User, UserStatus
 
-from .conftest import FakeAuthService
+PASSWORD = "correct-horse-battery"
 
 
-async def _login_and_callback(
+async def _register(
     client: AsyncClient,
-    auth_service: FakeAuthService,
-    *,
-    role: str | None = None,
-    code: str = "good-code",
-    workos_user: WorkOSUser | None = None,
+    email: str = "ada@example.com",
+    password: str = PASSWORD,
+    role: str = "student",
 ):
-    params = {"role": role} if role else None
-    login = await client.get("/auth/login", params=params, follow_redirects=False)
-    state = auth_service.last_state
-    auth_service.code_results[code] = WorkOSAuthResult(
-        user=workos_user or WorkOSUser(id="user_123", email="ada@example.com"),
-        sealed_session="sealed-session-123",
-    )
-    return login, await client.get(
-        "/auth/callback", params={"code": code, "state": state}, follow_redirects=False
+    return await client.post(
+        "/auth/register",
+        json={"email": email, "password": password, "role": role},
     )
 
 
-async def test_login_redirects_to_workos_with_state(
-    client: AsyncClient, auth_service: FakeAuthService
+async def _login(client: AsyncClient, email: str = "ada@example.com", password: str = PASSWORD):
+    return await client.post("/auth/login", json={"email": email, "password": password})
+
+
+async def test_register_creates_active_student(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    response = await client.get("/auth/login", follow_redirects=False)
+    response = await _register(client)
 
-    assert response.status_code == 302
-    assert response.headers["location"].startswith(auth_service.authorization_url)
-    assert auth_service.last_redirect_uri == "http://testserver/auth/callback"
-    assert auth_service.last_state
+    assert response.status_code == 201
+    body = response.json()
+    assert body["email"] == "ada@example.com"
+    assert body["role"] == "student"
+    assert body["status"] == "active"
+    assert "password" not in response.text
+    assert "password_hash" not in response.text
+
+    async with session_factory() as session:
+        count = await session.scalar(select(func.count()).select_from(User))
+        stored = await session.scalar(select(User))
+    assert count == 1
+    assert stored is not None
+    assert stored.password_hash.startswith("scrypt$")
 
 
-async def test_login_rejects_admin_self_registration(client: AsyncClient) -> None:
-    response = await client.get("/auth/login", params={"role": "super_admin"})
+async def test_register_creates_pending_teacher(client: AsyncClient) -> None:
+    response = await _register(client, role="teacher")
+
+    assert response.status_code == 201
+    assert response.json()["role"] == "teacher"
+    assert response.json()["status"] == "pending"
+
+
+async def test_register_rejects_admin_self_registration(client: AsyncClient) -> None:
+    response = await _register(client, role="super_admin")
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "forbidden"
 
 
-async def test_callback_creates_active_student_and_sets_cookie(
-    client: AsyncClient,
-    auth_service: FakeAuthService,
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    _, callback = await _login_and_callback(client, auth_service, role="student")
+async def test_register_rejects_duplicate_email(client: AsyncClient) -> None:
+    assert (await _register(client)).status_code == 201
+    duplicate = await _register(client)
 
-    assert callback.status_code == 200
-    body = callback.json()
-    assert body["email"] == "ada@example.com"
-    assert body["role"] == "student"
-    assert body["status"] == "active"
-    assert "google_sub" not in body
-    assert "wos_session" in callback.cookies
-
-    async with session_factory() as session:
-        count = await session.scalar(select(func.count()).select_from(User))
-    assert count == 1
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "email_taken"
 
 
-async def test_callback_creates_pending_teacher(
-    client: AsyncClient, auth_service: FakeAuthService
-) -> None:
-    _, callback = await _login_and_callback(client, auth_service, role="teacher")
-
-    assert callback.status_code == 200
-    assert callback.json()["role"] == "teacher"
-    assert callback.json()["status"] == "pending"
-
-
-async def test_callback_reuses_existing_user_and_keeps_role(
-    client: AsyncClient,
-    auth_service: FakeAuthService,
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    _, first = await _login_and_callback(client, auth_service, role="student")
-    assert first.status_code == 200
-
-    async with session_factory() as session:
-        user = await session.scalar(select(User))
-        user.role = "super_admin"
-        user.status = UserStatus.ACTIVE.value
-        await session.commit()
-
-    _, second = await _login_and_callback(client, auth_service, role="student")
-
-    assert second.status_code == 200
-    assert second.json()["id"] == first.json()["id"]
-    assert second.json()["role"] == "super_admin"
-    async with session_factory() as session:
-        count = await session.scalar(select(func.count()).select_from(User))
-    assert count == 1
-
-
-async def test_callback_rejects_disabled_user(
-    client: AsyncClient,
-    auth_service: FakeAuthService,
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    _, first = await _login_and_callback(client, auth_service, role="student")
-    assert first.status_code == 200
-
-    async with session_factory() as session:
-        user = await session.scalar(select(User))
-        user.status = UserStatus.DISABLED.value
-        await session.commit()
-
-    _, second = await _login_and_callback(client, auth_service, role="student")
-
-    assert second.status_code == 403
-    assert second.json()["error"]["code"] == "forbidden"
-    assert "wos_session" not in second.cookies
-
-
-async def test_callback_rejects_invalid_authorization_code(
-    client: AsyncClient, auth_service: FakeAuthService
-) -> None:
-    login = await client.get("/auth/login", follow_redirects=False)
-    assert login.status_code == 302
-    state = auth_service.last_state
-
-    response = await client.get("/auth/callback", params={"code": "bad-code", "state": state})
-
-    assert response.status_code == 401
-    assert response.json()["error"]["code"] == "unauthorized"
-
-
-async def test_callback_rejects_tampered_state(
-    client: AsyncClient, auth_service: FakeAuthService
-) -> None:
-    auth_service.code_results["good-code"] = WorkOSAuthResult(
-        user=WorkOSUser(id="user_123", email="ada@example.com"),
-        sealed_session="sealed-session-123",
-    )
-
-    response = await client.get(
-        "/auth/callback", params={"code": "good-code", "state": "not-a-valid-state"}
-    )
+async def test_register_rejects_short_password(client: AsyncClient) -> None:
+    response = await _register(client, password="short")
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "validation_error"
 
 
-async def test_me_requires_authentication(client: AsyncClient) -> None:
+async def test_login_returns_bearer_tokens_without_cookie(client: AsyncClient) -> None:
+    await _register(client)
+    response = await _login(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["token_type"] == "bearer"
+    assert body["access_token"]
+    assert body["refresh_token"]
+    assert body["expires_in"] > 0
+    assert body["user"]["email"] == "ada@example.com"
+    assert "set-cookie" not in response.headers
+
+
+async def test_login_rejects_wrong_password(client: AsyncClient) -> None:
+    await _register(client)
+    response = await _login(client, password="wrong-password")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+
+
+async def test_login_blocks_pending_teacher(client: AsyncClient) -> None:
+    await _register(client, role="teacher")
+    response = await _login(client)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden"
+
+
+async def test_login_blocks_disabled_user(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _register(client)
+    async with session_factory() as session:
+        user = await session.scalar(select(User))
+        assert user is not None
+        user.status = UserStatus.DISABLED.value
+        await session.commit()
+
+    response = await _login(client)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "forbidden"
+
+
+async def test_me_requires_bearer_token(client: AsyncClient) -> None:
     response = await client.get("/auth/me")
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
 
 
-async def test_me_returns_current_active_user(
-    client: AsyncClient,
-    auth_service: FakeAuthService,
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    _, callback = await _login_and_callback(client, auth_service, role="student")
-    auth_service.sessions["sealed-session-123"] = WorkOSUser(id="user_123", email="ada@example.com")
+async def test_me_rejects_cookie_session(client: AsyncClient) -> None:
+    await _register(client)
+    login = await _login(client)
+    token = login.json()["access_token"]
 
+    client.cookies.set("session", token)
     response = await client.get("/auth/me")
+    client.cookies.clear()
+
+    assert response.status_code == 401
+
+
+async def test_me_returns_current_user(client: AsyncClient) -> None:
+    await _register(client)
+    login = await _login(client)
+    token = login.json()["access_token"]
+
+    response = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 200
-    assert response.json()["id"] == callback.json()["id"]
+    assert response.json()["email"] == "ada@example.com"
 
 
-async def test_me_blocks_pending_teacher(
-    client: AsyncClient,
-    auth_service: FakeAuthService,
-) -> None:
-    await _login_and_callback(client, auth_service, role="teacher")
-    auth_service.sessions["sealed-session-123"] = WorkOSUser(id="user_123", email="ada@example.com")
+async def test_me_rejects_invalid_token(client: AsyncClient) -> None:
+    response = await client.get("/auth/me", headers={"Authorization": "Bearer not-a-token"})
 
-    response = await client.get("/auth/me")
-
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "forbidden"
+    assert response.status_code == 401
 
 
-async def test_logout_clears_session_cookie(client: AsyncClient) -> None:
-    response = await client.post("/auth/logout")
+async def test_refresh_issues_new_access_token(client: AsyncClient) -> None:
+    await _register(client)
+    login = await _login(client)
+    refresh_token = login.json()["refresh_token"]
+
+    response = await client.post("/auth/refresh", json={"refresh_token": refresh_token})
 
     assert response.status_code == 200
-    assert response.json()["status"] == "ok"
-    set_cookie = response.headers.get("set-cookie", "")
-    assert "wos_session=" in set_cookie
+    assert response.json()["access_token"]
+
+
+async def test_refresh_rejects_access_token(client: AsyncClient) -> None:
+    await _register(client)
+    login = await _login(client)
+    access_token = login.json()["access_token"]
+
+    response = await client.post("/auth/refresh", json={"refresh_token": access_token})
+
+    assert response.status_code == 401
+
+
+async def test_logout_invalidates_existing_tokens(client: AsyncClient) -> None:
+    await _register(client)
+    login = await _login(client)
+    access_token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    logout = await client.post("/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    assert logout.json() == {"status": "ok"}
+
+    response = await client.get("/auth/me", headers=headers)
+    assert response.status_code == 401
+
+    refresh = await client.post(
+        "/auth/refresh", json={"refresh_token": login.json()["refresh_token"]}
+    )
+    assert refresh.status_code == 401

@@ -15,7 +15,6 @@ from app.models import (
 )
 from app.security.tokens import verify_resumption_token
 
-from .conftest import FakeAuthService
 from .support import (
     create_attempt,
     create_course,
@@ -41,19 +40,19 @@ async def _live_exam(session_factory, *, duration_minutes=60, scheduled_end=None
 
 
 async def test_start_attempt_requires_student_and_live_exam(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
 
-    login(client, auth_service, teacher)
+    login(client, teacher)
     blocked = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     assert blocked.status_code == 403
 
     draft = await create_exam(
         session_factory, await create_course(session_factory, teacher), status=ExamStatus.DRAFT
     )
-    login(client, auth_service, student)
+    login(client, student)
     not_live = await client.post(f"/attempts/start/{draft.id}", json={"exam_code": "EXAMCODE"})
     assert not_live.status_code == 409
     assert not_live.json()["error"]["code"] == "wrong_state"
@@ -69,11 +68,11 @@ async def test_start_attempt_requires_student_and_live_exam(
 
 
 async def test_start_attempt_validates_codes_and_never_accepts_reentry_code(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     for bad_code in ("WRONG", "REENTRY1"):
         response = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": bad_code})
@@ -82,7 +81,7 @@ async def test_start_attempt_validates_codes_and_never_accepts_reentry_code(
 
 
 async def test_start_attempt_response_and_clipping(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     now = datetime.now(UTC)
     scheduled_end = now + timedelta(minutes=10)
@@ -90,7 +89,7 @@ async def test_start_attempt_response_and_clipping(
         session_factory, duration_minutes=60, scheduled_end=scheduled_end
     )
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     response = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     assert response.status_code == 201
@@ -103,11 +102,11 @@ async def test_start_attempt_response_and_clipping(
 
 
 async def test_start_attempt_not_clipped_when_window_is_long(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory, duration_minutes=30)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     response = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     assert response.status_code == 201
@@ -116,7 +115,7 @@ async def test_start_attempt_not_clipped_when_window_is_long(
 
 
 async def test_closed_window_rejects_start(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     now = datetime.now(UTC)
     _teacher, exam, _ = await _live_exam(
@@ -125,7 +124,7 @@ async def test_closed_window_rejects_start(
         scheduled_end=now - timedelta(minutes=1),
     )
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     response = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     assert response.status_code == 409
@@ -133,11 +132,11 @@ async def test_closed_window_rejects_start(
 
 
 async def test_one_active_attempt_blocks_concurrent_session_and_records_away(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     first = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     assert first.status_code == 201
@@ -158,11 +157,11 @@ async def test_one_active_attempt_blocks_concurrent_session_and_records_away(
 
 
 async def test_get_attempt_hides_answer_keys_and_returns_server_time(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
@@ -176,14 +175,14 @@ async def test_get_attempt_hides_answer_keys_and_returns_server_time(
 
 
 async def test_other_student_cannot_read_attempt(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
     other = await create_user(session_factory, Role.STUDENT)
     attempt = await create_attempt(session_factory, exam, student, started_at=datetime.now(UTC))
 
-    login(client, auth_service, other)
+    login(client, other)
     assert (await client.get(f"/attempts/{attempt.id}")).status_code == 403
     response = await client.put(f"/attempts/{attempt.id}/answers/x", json={"mutation_id": "m"})
     assert response.status_code == 403
@@ -191,11 +190,11 @@ async def test_other_student_cannot_read_attempt(
 
 
 async def test_answer_mutation_is_idempotent_and_server_timed(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
 
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
@@ -243,7 +242,7 @@ async def test_answer_mutation_is_idempotent_and_server_timed(
 
 
 async def test_answer_mutation_time_on_task_and_validation(
-    client, auth_service: FakeAuthService, session_factory, monkeypatch
+    client, session_factory, monkeypatch
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     other_exam = await create_exam(
@@ -252,7 +251,7 @@ async def test_answer_mutation_time_on_task_and_validation(
         status=ExamStatus.LIVE,
     )
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
 
@@ -300,14 +299,14 @@ async def test_answer_mutation_time_on_task_and_validation(
 
 
 async def test_submit_grades_attempt_and_hides_score(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     second_question = await create_question(
         session_factory, exam, order=2, correct_option=0, points=3
     )
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
 
@@ -338,11 +337,11 @@ async def test_submit_grades_attempt_and_hides_score(
 
 
 async def test_away_event_locks_attempt_until_reentry(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
 
@@ -373,11 +372,11 @@ async def test_away_event_locks_attempt_until_reentry(
 
 
 async def test_reentry_rejects_exam_code_and_rate_limits_failures(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
     await client.post(f"/attempts/{attempt_id}/away", json={"type": "blur"})
@@ -438,11 +437,11 @@ async def test_reentry_rejects_exam_code_and_rate_limits_failures(
 
 
 async def test_reentry_wrong_state_when_not_lapsed(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
 
@@ -452,7 +451,7 @@ async def test_reentry_wrong_state_when_not_lapsed(
 
 
 async def test_reentry_after_exam_end_reports_exam_over(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, _ = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
@@ -467,14 +466,14 @@ async def test_reentry_after_exam_end_reports_exam_over(
         stored_exam.status = ExamStatus.ENDED.value
         await session.commit()
 
-    login(client, auth_service, student)
+    login(client, student)
     response = await client.post(f"/attempts/{attempt.id}/reentry", json={"code": "REENTRY1"})
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "exam_ended"
 
 
 async def test_expired_attempt_is_force_submitted_server_side(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory, duration_minutes=10)
     student = await create_user(session_factory, Role.STUDENT)
@@ -495,7 +494,7 @@ async def test_expired_attempt_is_force_submitted_server_side(
         )
         await session.commit()
 
-    login(client, auth_service, student)
+    login(client, student)
     response = await client.get(f"/attempts/{attempt.id}")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "exam_ended"
@@ -508,7 +507,7 @@ async def test_expired_attempt_is_force_submitted_server_side(
 
 
 async def test_exam_end_force_submits_all_active_attempts(
-    client, auth_service: FakeAuthService, session_factory
+    client, session_factory
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     student1 = await create_user(session_factory, Role.STUDENT)
@@ -533,7 +532,7 @@ async def test_exam_end_force_submits_all_active_attempts(
         await session.commit()
 
     super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
-    login(client, auth_service, super_admin)
+    login(client, super_admin)
     ended = await client.post(f"/exams/{exam.id}/end")
     assert ended.status_code == 200
     assert ended.json()["status"] == "ended"
@@ -544,17 +543,17 @@ async def test_exam_end_force_submits_all_active_attempts(
         assert s1.status == "force_submitted" and s1.score == 5
         assert s2.status == "force_submitted"
 
-    login(client, auth_service, student1)
+    login(client, student1)
     assert (await client.get(f"/attempts/{a1.id}")).json()["error"]["code"] == "exam_ended"
 
 
 @pytest.mark.parametrize("bad_mutation", [None, ""])
 async def test_answer_mutation_requires_mutation_id(
-    client, auth_service: FakeAuthService, session_factory, bad_mutation
+    client, session_factory, bad_mutation
 ) -> None:
     _teacher, exam, question = await _live_exam(session_factory)
     student = await create_user(session_factory, Role.STUDENT)
-    login(client, auth_service, student)
+    login(client, student)
     started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
     attempt_id = started.json()["attempt_id"]
 

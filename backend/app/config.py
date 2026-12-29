@@ -9,13 +9,16 @@ class Settings(BaseSettings):
     app_name: str = "schoolOS API"
     database_url: str = "sqlite+aiosqlite:///./schoolos.db"
 
-    workos_api_key: str = ""
-    workos_client_id: str = ""
-    workos_cookie_password: str = ""
-    workos_redirect_uri: str = "http://localhost:8000/auth/callback"
+    # JWT signing. Use a long random value in production.
+    jwt_secret: str = "dev-change-me"
+    jwt_issuer: str = "schoolos"
+    access_token_ttl_seconds: int = 900
+    refresh_token_ttl_seconds: int = 604800
+    password_min_length: int = 8
 
-    session_cookie_name: str = "wos_session"
-    session_cookie_secure: bool = False
+    # Browser origins allowed to call the API. The client sends JWTs in the
+    # Authorization header, so credentials (cookies) stay disabled.
+    cors_origins: list[str] = ["http://localhost:3001"]
 
     # Secret used to sign short-lived resumption tokens and verification links.
     app_secret: str = "dev-change-me"
