@@ -11,7 +11,12 @@ interface FormData {
   phone: string;
   password: string;
   role: Role | '';
+  grade: string;
+  section: string;
 }
+
+const GRADES = ['Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+const SECTIONS = ['A', 'B', 'C'];
 
 type Errors = Partial<Record<keyof FormData, string>>;
 
@@ -37,13 +42,17 @@ function validate(form: FormData): Errors {
   if (!/^[+\d][\d\s-]{6,}$/.test(form.phone.trim())) e.phone = 'Enter a valid phone number.';
   if (form.password.length < 8) e.password = 'Password must be at least 8 characters.';
   if (!form.role) e.role = 'Select your role.';
+  if (form.role === 'student') {
+    if (!form.grade) e.grade = 'Select your grade.';
+    if (!form.section) e.section = 'Select your section.';
+  }
   return e;
 }
 
 export default function SignUpPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<FormData>({
-    fullName: '', email: '', phone: '', password: '', role: '',
+    fullName: '', email: '', phone: '', password: '', role: '', grade: '', section: '',
   });
   const [errors, setErrors] = useState<Errors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -51,7 +60,14 @@ export default function SignUpPage() {
   const [created, setCreated] = useState<{ role: Role; active: boolean } | null>(null);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
-    setForm((f) => ({ ...f, [key]: value }));
+    setForm((f) => {
+      const next = { ...f, [key]: value };
+      if (key === 'role' && value !== 'student') {
+        next.grade = '';
+        next.section = '';
+      }
+      return next;
+    });
     setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
@@ -70,6 +86,8 @@ export default function SignUpPage() {
         role: form.role,
         fullName: form.fullName,
         phone: form.phone,
+        grade: form.grade,
+        section: form.section,
       });
       setCreated({ role: form.role, active: user.accountStatus === 'active' });
     } catch (err) {
@@ -191,6 +209,48 @@ export default function SignUpPage() {
             </div>
             {errors.role && <span className="form-error">{errors.role}</span>}
           </div>
+
+          {form.role === 'student' && (
+            <>
+              <div className="auth-field">
+                <label htmlFor="su-grade">Grade</label>
+                <div className="auth-select">
+                  <select
+                    id="su-grade"
+                    className="form-input auth-select__control"
+                    value={form.grade}
+                    onChange={(e) => update('grade', e.target.value)}
+                    aria-invalid={errors.grade ? true : undefined}
+                  >
+                    <option value="" disabled>Select your grade</option>
+                    {GRADES.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </div>
+                {errors.grade && <span className="form-error">{errors.grade}</span>}
+              </div>
+
+              <div className="auth-field">
+                <label htmlFor="su-section">Section</label>
+                <div className="auth-select">
+                  <select
+                    id="su-section"
+                    className="form-input auth-select__control"
+                    value={form.section}
+                    onChange={(e) => update('section', e.target.value)}
+                    aria-invalid={errors.section ? true : undefined}
+                  >
+                    <option value="" disabled>Select your section</option>
+                    {SECTIONS.map((s) => (
+                      <option key={s} value={s}>Section {s}</option>
+                    ))}
+                  </select>
+                </div>
+                {errors.section && <span className="form-error">{errors.section}</span>}
+              </div>
+            </>
+          )}
 
           {submitError && <div className="form-error" role="alert">{submitError}</div>}
 

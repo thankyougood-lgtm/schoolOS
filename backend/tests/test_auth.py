@@ -24,6 +24,33 @@ async def _login(client: AsyncClient, email: str = "ada@example.com", password: 
     return await client.post("/auth/login", json={"email": email, "password": password})
 
 
+async def test_register_generic_signup_student_with_grade_and_section(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    # Mirrors the payload the frontend sign-up page sends for a student role.
+    response = await client.post(
+        "/auth/register",
+        json={
+            "email": "genericstudent@example.com",
+            "password": PASSWORD,
+            "role": "student",
+            "full_name": "Generic Student",
+            "phone": "+251911000000",
+            "grade": "Grade 9",
+            "section": "A",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["email"] == "genericstudent@example.com"
+    assert body["role"] == "student"
+    assert body["status"] == "active"
+    assert body["grade"] == "Grade 9"
+    assert body["section"] == "A"
+
+
 async def test_register_creates_active_student(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
