@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # development | production. Production rejects dev secrets and localhost URLs.
     environment: str = "development"
     database_url: str = "sqlite+aiosqlite:///./schoolos.db"
+    # Direct (non-pooled) connection for migrations. Neon calls this
+    # DATABASE_URL_UNPOOLED. App runtime queries use database_url instead.
+    database_url_unpooled: str | None = None
 
     # JWT signing. Use a long random value in production.
     jwt_secret: str = DEV_SECRET
@@ -60,12 +63,30 @@ class Settings(BaseSettings):
     resumption_token_ttl_seconds: int = 120
     verification_base_url: str = "http://localhost:8000"
 
+    @property
+    def migration_database_url(self) -> str:
+        return self.database_url_unpooled or self.database_url
+
     @model_validator(mode="after")
     def check_production_settings(self) -> "Settings":
         if self.environment.lower() != "production":
             return self
 
         problems: list[str] = []
+        pooled = urlparse(self.database_url)
+        if pooled.scheme not in {"postgresql", "postgres", "postgresql+psycopg"}:
+            problems.append("DATABASE_URL must be a PostgreSQL URL in production")
+        elif "-pooler" not in (pooled.hostname or ""):
+            problems.append(
+                "DATABASE_URL must use the Neon pooled connection string (hostname with -pooler)"
+            )
+        direct = urlparse(self.database_url_unpooled or "")
+        if direct.scheme not in {"postgresql", "postgres", "postgresql+psycopg"}:
+            problems.append("DATABASE_URL_UNPOOLED must be a direct PostgreSQL URL")
+        elif "-pooler" in (direct.hostname or ""):
+            problems.append(
+                "DATABASE_URL_UNPOOLED must use the direct Neon connection string (no -pooler)"
+            )
         for name, value in (("JWT_SECRET", self.jwt_secret), ("APP_SECRET", self.app_secret)):
             if value in UNSAFE_SECRETS or len(value) < 32:
                 problems.append(f"{name} must be a random value of at least 32 characters")

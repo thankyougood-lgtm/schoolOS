@@ -13,3 +13,4 @@ schoolOS/
 backend/*.db
 *.db-shm
 *.db-wal
+.neon

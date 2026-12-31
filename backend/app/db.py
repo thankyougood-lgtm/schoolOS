@@ -19,9 +19,26 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def normalize_async_database_url(database_url: str) -> str:
+    """Use the psycopg 3 async driver for PostgreSQL URLs (including Neon)."""
+    if database_url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
+    if database_url.startswith("postgres://"):
+        return "postgresql+psycopg://" + database_url.removeprefix("postgres://")
+    return database_url
+
+
 def create_database_engine(database_url: str) -> AsyncEngine:
     if not database_url.startswith("sqlite"):
-        return create_async_engine(database_url)
+        # Neon closes idle connections. Pre-ping and recycling keep the pool
+        # healthy, and the bounded pool keeps bursts within connection limits.
+        return create_async_engine(
+            normalize_async_database_url(database_url),
+            pool_size=5,
+            max_overflow=10,
+            pool_pre_ping=True,
+            pool_recycle=300,
+        )
 
     # SQLite allows one writer at a time. A deferred transaction that reads
     # during auth and writes later fails immediately with "database is

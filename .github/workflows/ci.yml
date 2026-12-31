@@ -52,3 +52,32 @@ jobs:
         run: npm ci
       - name: Typecheck and build
         run: npm run build
+
+  # Runs only on main, after all checks pass. Render auto-deploys both services
+  # after CI checks pass (autoDeployTrigger: checksPass in render.yaml).
+  migrate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Apply migrations to Neon with the direct connection
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: |
+          if [ -z "$DATABASE_URL_UNPOOLED" ]; then
+            echo "::error::DATABASE_URL_UNPOOLED secret is not set"
+            exit 1
+          fi
+          uv run alembic upgrade head

@@ -2,7 +2,7 @@
 
 Online examination platform for teachers, students, SuperAdmins, and SystemAdmins.
 
-- **Backend:** FastAPI, SQLAlchemy 2 async, Alembic, JWT auth, SQLite (aiosqlite).
+- **Backend:** FastAPI, SQLAlchemy 2 async, Alembic, JWT auth, SQLite (aiosqlite) for local dev, Neon PostgreSQL (psycopg 3) in production.
 - **Frontend:** React, TypeScript, Vite.
 
 ## Local development
@@ -29,18 +29,46 @@ npm run dev
 
 Open `http://localhost:3001`.
 
-## Production deployment
+## Production deployment (Render + Neon)
 
-The app has two parts: the API server and the static frontend build.
+The app has two Render services in `render.yaml`: a FastAPI web service and a static
+frontend site. The only database is Neon PostgreSQL. Do not add Render Postgres.
 
-### 1. Production environment
+### 1. Neon database
 
-Set these values in the root `.env` before building or starting:
+Create a Neon project in the region that matches Render (`aws-us-east-2` -> Render
+`ohio`). Run `neon init` / `neon deploy` or copy both connection strings from the
+Neon console:
+
+- `DATABASE_URL`: pooled URL (hostname contains `-pooler`). App runtime queries use it.
+- `DATABASE_URL_UNPOOLED`: direct URL (no `-pooler`). Alembic migrations use it.
+
+Keep `sslmode=require` in both URLs. Never commit real connection strings.
+
+### 2. Production environment
+
+Render Blueprint (`render.yaml`) sets `ENVIRONMENT=production`, `PYTHON_VERSION`,
+`CORS_ORIGINS`, `VERIFICATION_BASE_URL`, and the frontend `VITE_API_URL`. It generates
+`JWT_SECRET` and `APP_SECRET` on Render. Set these two secrets in the Render Blueprint
+prompt (or the service Environment tab):
+
+```dotenv
+DATABASE_URL=postgresql://USER:PASS@ep-xxx-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
+DATABASE_URL_UNPOOLED=postgresql://USER:PASS@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require
+```
+
+Production mode rejects SQLite, a non-pooled `DATABASE_URL`, a pooled
+`DATABASE_URL_UNPOOLED`, development secrets, localhost CORS origins, non-HTTPS
+verification URLs, and hides the interactive API docs. The backend refuses to start
+with unsafe or missing production configuration.
+
+For manual production builds set all values in the root `.env`:
 
 ```dotenv
 ENVIRONMENT=production
 APP_NAME=schoolOS API
-DATABASE_URL=sqlite+aiosqlite:///./schoolos.db
+DATABASE_URL=postgresql://USER:PASS@ep-xxx-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
+DATABASE_URL_UNPOOLED=postgresql://USER:PASS@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require
 JWT_SECRET=<at least 32 random characters>
 APP_SECRET=<at least 32 random characters>
 CORS_ORIGINS=["https://school.example.com"]
@@ -48,41 +76,43 @@ VERIFICATION_BASE_URL=https://api.school.example.com
 VITE_API_URL=https://api.school.example.com
 ```
 
-Generate secrets with `openssl rand -base64 48`. Never commit `.env`.
+Generate secrets with `openssl rand -base64 48`. `VITE_API_URL` is baked into the
+frontend at build time.
 
-Production mode rejects the development secrets, localhost CORS origins, non-HTTPS
-verification URLs, and hides the interactive API docs. The backend refuses to start
-with an unsafe production configuration.
+### 3. Render Blueprint
 
-Use a real HTTPS domain in `CORS_ORIGINS` and `VERIFICATION_BASE_URL`. `VITE_API_URL`
-is baked into the frontend at build time, so set it before running `npm run build`.
-
-### 2. Build and run
-
-Backend:
+Commit and push to `main`, then create the Blueprint in the Render workspace:
 
 ```bash
-cd backend
-uv sync --frozen
-uv run alembic upgrade head
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+render blueprints validate render.yaml
+render blueprints create --repo https://github.com/thankyougood-lgtm/schoolOS --branch main --output json
+# Fill DATABASE_URL and DATABASE_URL_UNPOOLED in ~/.render/state/manual-env-vars/<blueprintID>.json
+render blueprints approve <blueprintID> --output json
 ```
 
-Put a reverse proxy in front of the API for HTTPS. The backend also enables HSTS,
-security response headers, and CORS for the origins you set.
+Both services use the free instance plan and region `ohio` (matches Neon
+`aws-us-east-2`). The API binds `0.0.0.0:$PORT`, health check `/health`, and disables
+interactive docs in production. Its SQLAlchemy pool uses `pool_size=5`,
+`max_overflow=10`, `pool_pre_ping=True`, and `pool_recycle=300`.
 
-Frontend:
+### 4. CI/CD and migrations
 
-```bash
-cd frontend
-npm ci
-npm run build
-```
+GitHub Actions runs lint, typecheck, Alembic checks, backend tests, and the frontend
+build on every push and pull request. On `main`, after those jobs pass, a `migrate`
+job runs `alembic upgrade head` against `DATABASE_URL_UNPOOLED` (direct Neon URL).
+Add the GitHub Actions secret `DATABASE_URL_UNPOOLED` before pushing.
 
-Serve `frontend/dist` as static files with HTTPS. Route browser refreshes to
-`index.html` (single-page app fallback).
+Both Render services use `autoDeployTrigger: checksPass`. Render deploys them after
+the GitHub checks pass, so migrations run before new code is live. Migrations are
+not run on app boot.
 
-### 3. First accounts
+### 5. Cold starts
+
+Render free web services sleep after 15 minutes idle. The frontend shows a
+"Waking up server…" notice when a request takes more than 3 seconds. For exam windows,
+ping `https://schoolos-api.onrender.com/health` every 10 minutes with a free cron.
+
+### 6. First accounts
 
 The production database starts empty. The first SystemAdmin can register through the
 normal registration form; that account becomes active immediately. Later SystemAdmins
@@ -94,12 +124,11 @@ not part of the repository or production migrations.
 
 ### Database notes
 
-- Run `uv run alembic upgrade head` on every deploy before starting the API.
-- SQLite runs in WAL mode with a busy timeout and serialized writes. Keep a backup of
-  the database file (`schoolos.db`, plus `-wal` if present) and run a single backend
-  process against it.
-- The `DATABASE_URL` setting is the single place to point at another async database
-  supported by the installed drivers.
+- `DATABASE_URL` (pooled) is used by the app engine. `DATABASE_URL_UNPOOLED` (direct)
+  is used only by Alembic migrations.
+- SQLite remains the local development default. It runs in WAL mode with a busy
+  timeout and serialized writes.
+- Run migrations once per deploy with the direct URL, not on every boot.
 
 ## Checks
 

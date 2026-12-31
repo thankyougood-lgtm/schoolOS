@@ -1,4 +1,5 @@
 import type { Role, User, AccountStatus } from '../data/auth';
+import { trackedFetch } from './serverWake';
 
 const configuredApiBase = import.meta.env.VITE_API_URL as string | undefined;
 if (!configuredApiBase) {
@@ -118,7 +119,7 @@ async function request<T>(path: string, init: RequestInit, retry = true): Promis
   if (init.body) headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const response = await trackedFetch(`${API_BASE}${path}`, { ...init, headers });
 
   if (response.status === 401 && retry && (await refreshSession())) {
     return request<T>(path, init, false);
@@ -131,7 +132,7 @@ async function request<T>(path: string, init: RequestInit, retry = true): Promis
 async function refreshSession(): Promise<boolean> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return false;
-  const response = await fetch(`${API_BASE}/auth/refresh`, {
+  const response = await trackedFetch(`${API_BASE}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -145,7 +146,7 @@ async function refreshSession(): Promise<boolean> {
 }
 
 export async function loginWithPassword(email: string, password: string): Promise<User> {
-  const response = await fetch(`${API_BASE}/auth/login`, {
+  const response = await trackedFetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ email: email.trim(), password }),
@@ -183,7 +184,7 @@ export async function registerAccount({
   guardianPhone = '',
   fatherName = '',
 }: RegisterAccountInput): Promise<User> {
-  const response = await fetch(`${API_BASE}/auth/register`, {
+  const response = await trackedFetch(`${API_BASE}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
@@ -256,14 +257,14 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (init.body) headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const response = await trackedFetch(`${API_BASE}${path}`, { ...init, headers });
   if (response.status === 401 && (await refreshSession())) {
     const retryHeaders = new Headers(init.headers);
     retryHeaders.set('Accept', 'application/json');
     if (init.body) retryHeaders.set('Content-Type', 'application/json');
     const fresh = getAccessToken();
     if (fresh) retryHeaders.set('Authorization', `Bearer ${fresh}`);
-    return fetch(`${API_BASE}${path}`, { ...init, headers: retryHeaders });
+    return trackedFetch(`${API_BASE}${path}`, { ...init, headers: retryHeaders });
   }
   return response;
 }

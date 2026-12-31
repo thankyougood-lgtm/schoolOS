@@ -1,6 +1,6 @@
 """add student section, exam targets, and attempt pause time
 
-Revision ID: 0008_exam_targeting_and_attempt_pause
+Revision ID: 0008_exam_pause
 Revises: 0007_user_registration_fields
 Create Date: 2026-12-31
 """
@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0008_exam_targeting_and_attempt_pause"
+revision: str = "0008_exam_pause"
 down_revision: str | Sequence[str] | None = "0007_user_registration_fields"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
