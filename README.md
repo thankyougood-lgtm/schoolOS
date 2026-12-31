@@ -47,14 +47,18 @@ Keep `sslmode=require` in both URLs. Never commit real connection strings.
 
 ### 2. Production environment
 
-Render Blueprint (`render.yaml`) sets `ENVIRONMENT=production`, `PYTHON_VERSION`,
-`CORS_ORIGINS`, `VERIFICATION_BASE_URL`, and the frontend `VITE_API_URL`. It generates
-`JWT_SECRET` and `APP_SECRET` on Render. Set these two secrets in the Render Blueprint
-prompt (or the service Environment tab):
+Render Blueprint (`render.yaml`) sets `ENVIRONMENT=production` and `PYTHON_VERSION`.
+It generates `JWT_SECRET` and `APP_SECRET` on Render. During Blueprint approval, fill
+the manual values: the two Neon URLs, plus `CORS_ORIGINS` (JSON list with the frontend
+origin), `VERIFICATION_BASE_URL` (API origin), and the frontend `VITE_API_URL` (API
+origin, no trailing slash). Use the actual `.onrender.com` URLs shown in the plan:
 
-```dotenv
+```text
 DATABASE_URL=postgresql://USER:PASS@ep-xxx-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
 DATABASE_URL_UNPOOLED=postgresql://USER:PASS@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require
+CORS_ORIGINS=["https://<frontend-service>.onrender.com"]
+VERIFICATION_BASE_URL=https://<api-service>.onrender.com
+VITE_API_URL=https://<api-service>.onrender.com
 ```
 
 Production mode rejects SQLite, a non-pooled `DATABASE_URL`, a pooled
@@ -86,7 +90,8 @@ Commit and push to `main`, then create the Blueprint in the Render workspace:
 ```bash
 render blueprints validate render.yaml
 render blueprints create --repo https://github.com/thankyougood-lgtm/schoolOS --branch main --output json
-# Fill DATABASE_URL and DATABASE_URL_UNPOOLED in ~/.render/state/manual-env-vars/<blueprintID>.json
+# Fill the manual env vars in ~/.render/state/manual-env-vars/<blueprintID>.json:
+# DATABASE_URL, DATABASE_URL_UNPOOLED, CORS_ORIGINS, VERIFICATION_BASE_URL, VITE_API_URL
 render blueprints approve <blueprintID> --output json
 ```
 
@@ -110,7 +115,8 @@ not run on app boot.
 
 Render free web services sleep after 15 minutes idle. The frontend shows a
 "Waking up server…" notice when a request takes more than 3 seconds. For exam windows,
-ping `https://schoolos-api-b12x.onrender.com/health` every 10 minutes with a free cron.
+ping the API URL (for example `https://<api-service>.onrender.com/health`) every 10
+minutes with a free cron.
 
 ### 6. First accounts
 

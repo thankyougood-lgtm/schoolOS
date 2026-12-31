@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: schoolos-api-b12x
+    name: schoolos-api-dilaferaw
     runtime: python
     region: ohio
     plan: free
@@ -26,13 +26,14 @@ services:
         generateValue: true
       - key: APP_SECRET
         generateValue: true
+      # Fill these with the public Render URLs from the Blueprint plan.
       - key: CORS_ORIGINS
-        value: '["https://schoolos-web-b12x.onrender.com"]'
+        sync: false
       - key: VERIFICATION_BASE_URL
-        value: https://schoolos-api-b12x.onrender.com
+        sync: false
 
   - type: web
-    name: schoolos-web-b12x
+    name: schoolos-web-dilaferaw
     runtime: static
     rootDir: frontend
     buildCommand: npm ci && npm run build
@@ -40,7 +41,7 @@ services:
     autoDeployTrigger: checksPass
     envVars:
       - key: VITE_API_URL
-        value: https://schoolos-api-b12x.onrender.com
+        sync: false
     routes:
       - type: rewrite
         source: /*
