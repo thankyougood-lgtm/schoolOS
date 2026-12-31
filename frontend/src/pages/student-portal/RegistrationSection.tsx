@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
 import { useAuth } from '../../lib/useAuth';
 import { loadUser, updateUser } from '../../data/auth';
+import { apiJson } from '../../lib/authApi';
 import './RegistrationSection.css';
 
 interface RegistrationSubmission {
@@ -71,15 +72,6 @@ function clearSubmission(userId: string): void {
   localStorage.removeItem(userRegKey(userId));
 }
 
-function generateToken() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const part = (n: number) =>
-    Array.from(
-      { length: n },
-      () => chars[Math.floor(Math.random() * chars.length)],
-    ).join('');
-  return `VER-${part(4)}-${part(4)}`;
-}
 
 interface FormData {
   fullName: string;
@@ -190,8 +182,10 @@ export default function RegistrationSection() {
     }
     setSubmitting(true);
     try {
-      // TODO: POST /api/student/registration
-      await new Promise((r) => setTimeout(r, 300));
+      const doc = await apiJson<{ token: string; url: string; issued_at: string }>(
+        '/verification-docs',
+        { method: 'POST' },
+      );
       const next: RegistrationSubmission = {
         studentId: userId,
         fullName: form.fullName.trim(),
@@ -201,9 +195,9 @@ export default function RegistrationSection() {
         grade: form.grade,
         guardianName: form.guardianName.trim(),
         guardianPhone: form.guardianPhone.trim(),
-        verificationToken: generateToken(),
-        submittedAt: new Date().toISOString(),
-        status: 'pending',
+        verificationToken: doc.token,
+        submittedAt: doc.issued_at,
+        status: 'approved',
       };
       saveSubmission(userId, next);
       // Sync key details to the user registry so SysAdmin sees them in Approvals

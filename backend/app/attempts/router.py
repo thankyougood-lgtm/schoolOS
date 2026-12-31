@@ -182,6 +182,31 @@ async def start_attempt(
     }
 
 
+@router.get("/available")
+async def available_exams(db: DbDep, user: StudentUser) -> list[dict[str, Any]]:
+    # Students may only see live exams, never questions or codes here.
+    exams = await db.scalars(
+        select(Exam).where(Exam.status == ExamStatus.LIVE.value).order_by(Exam.title)
+    )
+    now = utcnow()
+    available: list[dict[str, Any]] = []
+    for exam in exams:
+        end = exam_effective_end(exam)
+        if end is not None and end <= now:
+            continue
+        available.append(
+            {
+                "id": exam.id,
+                "title": exam.title,
+                "duration_minutes": exam.duration_minutes,
+                "scheduled_end": to_iso(exam.scheduled_end),
+                "effective_end": to_iso(end),
+                "server_time": to_iso(now),
+            }
+        )
+    return available
+
+
 @router.get("/{attempt_id}")
 async def get_attempt(
     attempt_id: str,

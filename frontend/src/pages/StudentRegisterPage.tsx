@@ -2,15 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import {
-  addRequest,
-  newRequestId,
-  loadRequests,
-} from '../data/registrationRequests';
-import {
-  findUserByEmailOrPhone,
-  normalizeEmail,
-} from '../data/auth';
 import { registerUser } from '../lib/api';
 import './student-portal/RegistrationSection.css';
 import './StudentRegisterPage.css';
@@ -69,18 +60,6 @@ export default function StudentRegisterPage() {
     const errs = validate(form);
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
 
-    // Reject if email/phone already used by an existing account
-    const dup = findUserByEmailOrPhone(form.email, form.phone);
-    if (dup.byEmail) { setErrors({ email: `Email already used by ${dup.byEmail.name}.` }); return; }
-    if (dup.byPhone) { setErrors({ phone: `Phone already used by ${dup.byPhone.name}.` }); return; }
-
-    // Reject duplicate pending request
-    const reqs = loadRequests();
-    if (reqs.some((r) => r.status === 'pending' && normalizeEmail(r.email) === normalizeEmail(form.email))) {
-      setErrors({ email: 'A registration request with that email is already pending.' });
-      return;
-    }
-
     setSubmitError(null);
     setSubmitting(true);
     try {
@@ -90,19 +69,6 @@ export default function StudentRegisterPage() {
         role: 'student',
         fullName: form.fullName,
         phone: form.phone,
-      });
-      addRequest({
-        id: newRequestId(),
-        kind: 'student',
-        fullName: form.fullName.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        dob: form.dob,
-        grade: form.grade,
-        guardianName: form.guardianName.trim(),
-        guardianPhone: form.guardianPhone.trim(),
-        submittedAt: new Date().toISOString(),
-        status: 'pending',
       });
       setDone(true);
     } catch (err) {
@@ -139,7 +105,7 @@ export default function StudentRegisterPage() {
           <div>
             <h1 className="sr-title">Student Registration</h1>
             <p className="sr-sub">
-              Fill in your details. Your school will assign your Student ID after review.
+              Fill in your details. Your verification document is issued after you sign in.
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={() => navigate('/student-portal')}>

@@ -1,16 +1,28 @@
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# One shared .env at the project root configures both backend and frontend.
+ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+DEV_SECRET = "dev-change-me"
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0")
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=ROOT_ENV_FILE, env_file_encoding="utf-8", extra="ignore"
+    )
 
     app_name: str = "schoolOS API"
+    # development | production. Production rejects dev secrets and localhost URLs.
+    environment: str = "development"
     database_url: str = "sqlite+aiosqlite:///./schoolos.db"
 
     # JWT signing. Use a long random value in production.
-    jwt_secret: str = "dev-change-me"
+    jwt_secret: str = DEV_SECRET
     jwt_issuer: str = "schoolos"
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_seconds: int = 604800
@@ -21,12 +33,29 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3001"]
 
     # Secret used to sign short-lived resumption tokens and verification links.
-    app_secret: str = "dev-change-me"
+    app_secret: str = DEV_SECRET
 
     reentry_max_failures: int = 5
     reentry_lock_minutes: int = 15
     resumption_token_ttl_seconds: int = 120
     verification_base_url: str = "http://localhost:8000"
+
+    @model_validator(mode="after")
+    def check_production_settings(self) -> "Settings":
+        if self.environment.lower() != "production":
+            return self
+
+        problems: list[str] = []
+        for name, value in (("JWT_SECRET", self.jwt_secret), ("APP_SECRET", self.app_secret)):
+            if value == DEV_SECRET or len(value) < 32:
+                problems.append(f"{name} must be a random value of at least 32 characters")
+        if any(host in origin for origin in self.cors_origins for host in LOCAL_HOSTS):
+            problems.append("CORS_ORIGINS must not contain localhost or 127.0.0.1 in production")
+        if any(host in self.verification_base_url for host in LOCAL_HOSTS):
+            problems.append("VERIFICATION_BASE_URL must not point to localhost in production")
+        if problems:
+            raise ValueError("Invalid production configuration: " + "; ".join(problems))
+        return self
 
 
 @lru_cache

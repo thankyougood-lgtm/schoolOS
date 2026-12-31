@@ -1,124 +1,129 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { useAuth } from '../../lib/useAuth';
-import {
-  loadAllExams,
-  saveAllExams,
-  type ExamStatus,
-  type TeacherExam,
-} from '../../data/examEntry';
-import { loadAllUsers } from '../../data/auth';
-import { logAudit, generateExamCode } from '../../data/superAdmin';
+import { apiJson } from '../../lib/authApi';
 
-const RELEASE_STATUSES: ExamStatus[] = ['scheduled', 'armed', 'live', 'ended'];
+interface ApiExam {
+  id: string;
+  course_id: string;
+  title: string;
+  duration_minutes: number;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  status: string;
+  published_at: string | null;
+  time_extension_seconds: number;
+}
 
-type ActionKind = 'arm' | 'start' | 'end' | 'extend';
+const FILTER_STATUSES = ['scheduled', 'armed', 'live', 'ended', 'review', 'published', 'archived'];
+
+type ActionKind = 'arm' | 'start' | 'end' | 'extend' | 'review' | 'publish' | 'archive';
 
 export default function ReleaseExamsSection() {
-  const { user } = useAuth();
-  const [exams, setExams] = useState<TeacherExam[]>(() => loadAllExams());
-  const [filter, setFilter] = useState<string>('');
-  const [confirmAction, setConfirmAction] = useState<{ exam: TeacherExam; kind: ActionKind } | null>(null);
+  const [exams, setExams] = useState<ApiExam[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
+  const [confirmAction, setConfirmAction] = useState<{ exam: ApiExam; kind: ActionKind } | null>(null);
   const [issuedCode, setIssuedCode] = useState<{ examTitle: string; code: string } | null>(null);
   const [extendMinutes, setExtendMinutes] = useState('15');
   const [extendReason, setExtendReason] = useState('');
   const [extendError, setExtendError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    setExams(loadAllExams());
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const all = await apiJson<ApiExam[]>('/exams');
+      setExams(all.filter((e) => e.status !== 'draft'));
+    } catch {
+      setError('Could not load exams from the server.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const visible = exams.filter((e) => RELEASE_STATUSES.includes(e.status));
-  const filtered = filter ? visible.filter((e) => e.status === filter) : visible;
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  function teacherName(teacherId: string) {
-    return loadAllUsers().find((u) => u.id === teacherId)?.name ?? 'Unknown';
-  }
-
-  function refresh() {
-    setExams(loadAllExams());
-  }
-
-  function applyAction(exam: TeacherExam, kind: ActionKind) {
-    if (!user) return;
-    const all = loadAllExams();
-    const now = new Date().toISOString();
-
-    if (kind === 'arm') {
-      const next = all.map((e) =>
-        e.id === exam.id ? { ...e, status: 'armed' as ExamStatus, updatedAt: now } : e,
-      );
-      saveAllExams(next);
-      logAudit(user, 'exam.arm', 'exam', exam.id, { examTitle: exam.title });
-      refresh();
-      setNotice(`"${exam.title}" armed.`);
-    } else if (kind === 'start') {
-      const code = generateExamCode();
-      const next = all.map((e) =>
-        e.id === exam.id
-          ? { ...e, status: 'live' as ExamStatus, examCode: code, startedAt: now, updatedAt: now }
-          : e,
-      );
-      saveAllExams(next);
-      logAudit(user, 'exam.start', 'exam', exam.id, { examTitle: exam.title });
-      refresh();
-      setIssuedCode({ examTitle: exam.title, code });
-    } else if (kind === 'end') {
-      const next = all.map((e) =>
-        e.id === exam.id ? { ...e, status: 'ended' as ExamStatus, updatedAt: now } : e,
-      );
-      saveAllExams(next);
-      logAudit(user, 'exam.end', 'exam', exam.id, { examTitle: exam.title });
-      refresh();
-      setNotice(`"${exam.title}" ended. All active attempts force-submitted.`);
-    }
+  function flash(msg: string) {
+    setNotice(msg);
     setTimeout(() => setNotice(null), 4000);
   }
 
-  function confirmExtend() {
-    if (!confirmAction || !user) return;
+  async function revealExamCode(exam: ApiExam) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiJson<{ exam_code: string }>(`/exams/${exam.id}/exam-code`);
+      setIssuedCode({ examTitle: exam.title, code: res.exam_code });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No exam code has been issued yet.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyAction(exam: ApiExam, kind: ActionKind) {
+    setBusy(true);
+    setError(null);
+    try {
+      if (kind === 'start') {
+        await apiJson(`/exams/${exam.id}/start`, { method: 'POST' });
+        await apiJson(`/exams/${exam.id}/exam-code`, { method: 'POST' });
+        const code = await apiJson<{ exam_code: string }>(`/exams/${exam.id}/exam-code`);
+        setIssuedCode({ examTitle: exam.title, code: code.exam_code });
+        flash(`"${exam.title}" is live.`);
+      } else {
+        await apiJson(`/exams/${exam.id}/${kind}`, { method: 'POST' });
+        flash(`"${exam.title}" moved to ${kind}.`);
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not complete the action.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmExtend() {
+    if (!confirmAction) return;
     const mins = parseInt(extendMinutes, 10);
     if (!Number.isFinite(mins) || mins < 1 || mins > 240) {
       setExtendError('Minutes must be between 1 and 240.');
       return;
     }
     if (extendReason.trim().length < 3) {
-      setExtendError('Please give a short reason.');
+      setExtendError('Give a short reason.');
       return;
     }
-    const exam = confirmAction.exam;
-    const base = exam.effectiveEndAt || exam.scheduledEnd;
-    const baseDate = base ? new Date(base) : new Date();
-    const newEnd = new Date(baseDate.getTime() + mins * 60_000).toISOString();
-
-    const all = loadAllExams();
-    const next = all.map((e) =>
-      e.id === exam.id ? { ...e, effectiveEndAt: newEnd, updatedAt: new Date().toISOString() } : e,
-    );
-    saveAllExams(next);
-    logAudit(user, 'exam.extend', 'exam', exam.id, {
-      examTitle: exam.title,
-      minutes: mins,
-      reason: extendReason.trim(),
-    });
-    refresh();
-    setConfirmAction(null);
-    setExtendMinutes('15');
-    setExtendReason('');
+    setBusy(true);
     setExtendError(null);
-    setNotice(`Extended "${exam.title}" by ${mins} minutes.`);
-    setTimeout(() => setNotice(null), 4000);
+    try {
+      await apiJson(`/exams/${confirmAction.exam.id}/extend`, {
+        method: 'POST',
+        body: JSON.stringify({ seconds: mins * 60, reason: extendReason.trim() }),
+      });
+      setConfirmAction(null);
+      setExtendMinutes('15');
+      setExtendReason('');
+      flash(`Extended "${confirmAction.exam.title}" by ${mins} minutes.`);
+      await load();
+    } catch (err) {
+      setExtendError(err instanceof Error ? err.message : 'Could not extend the exam.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function effectiveEnd(exam: TeacherExam) {
-    return exam.effectiveEndAt || exam.scheduledEnd;
-  }
+  const filtered = filter ? exams.filter((e) => e.status === filter) : exams;
 
-  function isExtended(exam: TeacherExam) {
-    return !!exam.effectiveEndAt && exam.effectiveEndAt !== exam.scheduledEnd;
+  function actionLabel(kind: ActionKind): string {
+    return kind.charAt(0).toUpperCase() + kind.slice(1);
   }
 
   return (
@@ -134,16 +139,17 @@ export default function ReleaseExamsSection() {
             onChange={(e) => setFilter(e.target.value)}
           >
             <option value="">All</option>
-            {RELEASE_STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
+            {FILTER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
       </div>
 
       {notice && <div className="sa-note" role="status">{notice}</div>}
+      {error && <div className="sa-note" role="alert">{error}</div>}
 
-      {filtered.length === 0 ? (
+      {loading ? (
+        <Card><p className="sa-empty">Loading exams…</p></Card>
+      ) : filtered.length === 0 ? (
         <Card>
           <p className="sa-empty">
             {filter
@@ -158,8 +164,6 @@ export default function ReleaseExamsSection() {
               <thead>
                 <tr>
                   <th>Exam</th>
-                  <th>Teacher</th>
-                  <th>Course</th>
                   <th>Status</th>
                   <th>Schedule</th>
                   <th>Actions</th>
@@ -169,46 +173,31 @@ export default function ReleaseExamsSection() {
                 {filtered.map((ex) => (
                   <tr key={ex.id}>
                     <td>{ex.title}</td>
-                    <td>{teacherName(ex.teacherId)}</td>
-                    <td>{ex.course}</td>
                     <td>
-                      <span className={`sa-badge sa-badge--${ex.status}`}>
-                        {ex.status}
-                      </span>
+                      <span className={`sa-badge sa-badge--${ex.status}`}>{ex.status}</span>
                     </td>
-                    <td>
-                      {ex.scheduledStart ? (
-                        <div style={{ fontSize: 12, lineHeight: 1.5 }}>
-                          {new Date(ex.scheduledStart).toLocaleString()}
-                          {' → '}
-                          {effectiveEnd(ex)
-                            ? new Date(effectiveEnd(ex)!).toLocaleString()
-                            : '—'}
-                          {isExtended(ex) && (
+                    <td style={{ fontSize: 12, lineHeight: 1.5 }}>
+                      {ex.scheduled_start ? (
+                        <>
+                          {new Date(ex.scheduled_start).toLocaleString()} →{' '}
+                          {ex.scheduled_end ? new Date(ex.scheduled_end).toLocaleString() : '—'}
+                          {ex.time_extension_seconds > 0 && (
                             <span className="sa-badge sa-badge--live" style={{ marginLeft: 6 }}>
-                              extended
+                              +{Math.round(ex.time_extension_seconds / 60)} min
                             </span>
                           )}
-                        </div>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>—</span>
-                      )}
+                        </>
+                      ) : '—'}
                     </td>
                     <td>
                       <div className="sa-row-actions">
                         {ex.status === 'scheduled' && (
-                          <Button
-                            size="sm"
-                            onClick={() => setConfirmAction({ exam: ex, kind: 'arm' })}
-                          >
+                          <Button size="sm" onClick={() => setConfirmAction({ exam: ex, kind: 'arm' })}>
                             Arm
                           </Button>
                         )}
                         {ex.status === 'armed' && (
-                          <Button
-                            size="sm"
-                            onClick={() => setConfirmAction({ exam: ex, kind: 'start' })}
-                          >
+                          <Button size="sm" onClick={() => setConfirmAction({ exam: ex, kind: 'start' })}>
                             Start
                           </Button>
                         )}
@@ -233,6 +222,32 @@ export default function ReleaseExamsSection() {
                             </Button>
                           </>
                         )}
+                        {ex.status === 'ended' && (
+                          <Button size="sm" onClick={() => setConfirmAction({ exam: ex, kind: 'review' })}>
+                            Review
+                          </Button>
+                        )}
+                        {ex.status === 'review' && (
+                          <Button size="sm" onClick={() => setConfirmAction({ exam: ex, kind: 'publish' })}>
+                            Publish
+                          </Button>
+                        )}
+                        {ex.status === 'published' && (
+                          <Button size="sm" onClick={() => setConfirmAction({ exam: ex, kind: 'archive' })}>
+                            Archive
+                          </Button>
+                        )}
+                        {(ex.status === 'armed' || ex.status === 'live' || ex.status === 'ended' ||
+                          ex.status === 'review' || ex.status === 'published') && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void revealExamCode(ex)}
+                          >
+                            View exam code
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -243,63 +258,37 @@ export default function ReleaseExamsSection() {
         </Card>
       )}
 
-      {/* Confirm modal for arm/start/end */}
       <Modal
         open={!!confirmAction && confirmAction.kind !== 'extend'}
         onClose={() => setConfirmAction(null)}
-        title={
-          confirmAction?.kind === 'arm'
-            ? 'Arm exam?'
-            : confirmAction?.kind === 'start'
-            ? 'Start exam?'
-            : 'End exam?'
-        }
+        title={confirmAction ? `${actionLabel(confirmAction.kind)} exam?` : ''}
       >
         {confirmAction && (
           <>
             <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-              {confirmAction.kind === 'arm' && (
-                <>
-                  <strong>{confirmAction.exam.title}</strong> will be marked as{' '}
-                  <strong>armed</strong> — ready for the Start click.
-                </>
-              )}
-              {confirmAction.kind === 'start' && (
-                <>
-                  <strong>{confirmAction.exam.title}</strong> will go{' '}
-                  <strong>live</strong>. An exam code will be generated — you
-                  must share it with students before they can begin.
-                </>
-              )}
-              {confirmAction.kind === 'end' && (
-                <>
-                  <strong>{confirmAction.exam.title}</strong> will end now.
-                  All active attempts will be force-submitted.
-                </>
-              )}
+              <strong>{confirmAction.exam.title}</strong> will move to{' '}
+              <strong>{confirmAction.kind}</strong>.
+              {confirmAction.kind === 'start' && ' A new exam code is issued for students.'}
+              {confirmAction.kind === 'end' && ' All active attempts are force-submitted.'}
+              {confirmAction.kind === 'publish' && ' Scores become visible to students.'}
             </p>
             <div className="form-actions">
-              <Button variant="ghost" onClick={() => setConfirmAction(null)}>
-                Cancel
-              </Button>
+              <Button variant="ghost" onClick={() => setConfirmAction(null)}>Cancel</Button>
               <Button
+                disabled={busy}
                 onClick={() => {
-                  if (confirmAction) {
-                    applyAction(confirmAction.exam, confirmAction.kind);
-                    setConfirmAction(null);
-                  }
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  void applyAction(action.exam, action.kind);
                 }}
               >
-                {confirmAction.kind === 'arm' && 'Arm'}
-                {confirmAction.kind === 'start' && 'Start'}
-                {confirmAction.kind === 'end' && 'End'}
+                {actionLabel(confirmAction.kind)}
               </Button>
             </div>
           </>
         )}
       </Modal>
 
-      {/* Extend modal */}
       <Modal
         open={!!confirmAction && confirmAction.kind === 'extend'}
         onClose={() => setConfirmAction(null)}
@@ -308,8 +297,8 @@ export default function ReleaseExamsSection() {
         {confirmAction && (
           <>
             <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-              Extend <strong>{confirmAction.exam.title}</strong>. Applies to
-              the whole cohort. Will be logged in the audit log.
+              Extend <strong>{confirmAction.exam.title}</strong> for the whole cohort.
+              This is recorded in the audit log.
             </p>
             <div className="form-field">
               <label htmlFor="ext-mins">Minutes to add (1–240)</label>
@@ -336,27 +325,19 @@ export default function ReleaseExamsSection() {
             </div>
             {extendError && <div className="sa-error" role="alert">{extendError}</div>}
             <div className="form-actions">
-              <Button variant="ghost" onClick={() => setConfirmAction(null)}>
-                Cancel
-              </Button>
-              <Button onClick={confirmExtend}>Extend</Button>
+              <Button variant="ghost" onClick={() => setConfirmAction(null)}>Cancel</Button>
+              <Button onClick={() => void confirmExtend()} disabled={busy}>Extend</Button>
             </div>
           </>
         )}
       </Modal>
 
-      {/* Exam code reveal modal */}
-      <Modal
-        open={!!issuedCode}
-        onClose={() => setIssuedCode(null)}
-        title="Exam code issued"
-      >
+      <Modal open={!!issuedCode} onClose={() => setIssuedCode(null)} title="Exam code">
         {issuedCode && (
           <>
             <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-              Share this code with students of{' '}
-              <strong>{issuedCode.examTitle}</strong>. This is the only time it
-              is shown in plaintext — it will not be visible again.
+              Share this code with students of <strong>{issuedCode.examTitle}</strong>.
+              Students need it to start. This reveal is recorded in the audit log.
             </p>
             <div className="sa-exam-code">{issuedCode.code}</div>
             <div className="form-actions">

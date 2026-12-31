@@ -24,12 +24,16 @@ export function Navbar() {
       </Link>
 
       <div className="navbar__actions">
-        <Link className="navbar__login" to="/login">
-          Log In
-        </Link>
-        <Link className="navbar__signup" to="/sign-up">
-          Sign Up
-        </Link>
+        {!user && (
+          <>
+            <Link className="navbar__login" to="/login">
+              Log In
+            </Link>
+            <Link className="navbar__signup" to="/sign-up">
+              Sign Up
+            </Link>
+          </>
+        )}
         <button
           type="button"
           className="navbar__hamburger"

@@ -1,130 +1,170 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Modal } from '../../components/ui/Modal';
-import { useAuth } from '../../lib/useAuth';
-import {
-  loadDisputes,
-  saveDisputes,
-  logAudit,
-  type Dispute,
-} from '../../data/superAdmin';
+import { apiJson } from '../../lib/authApi';
+
+interface DisputeMessage {
+  author_id: string;
+  role: string;
+  body: string;
+  created_at: string;
+}
+
+interface ApiDispute {
+  id: string;
+  attempt_id: string;
+  question_id: string | null;
+  student_id: string;
+  status: 'open' | 'resolved';
+  thread: DisputeMessage[];
+}
 
 export default function DisputesSection() {
-  const { user } = useAuth();
-  const [disputes, setDisputes] = useState<Dispute[]>(() => loadDisputes());
-  const [resolving, setResolving] = useState<Dispute | null>(null);
-  const [resolution, setResolution] = useState('');
+  const [disputes, setDisputes] = useState<ApiDispute[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [replyFor, setReplyFor] = useState<string | null>(null);
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  function resolve() {
-    if (!resolving || !user) return;
-    if (resolution.trim().length < 3) {
-      return;
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setDisputes(await apiJson<ApiDispute[]>('/disputes'));
+    } catch {
+      setError('Could not load disputes from the server.');
+    } finally {
+      setLoading(false);
     }
-    const next = disputes.map((d) =>
-      d.id === resolving.id
-        ? { ...d, status: 'resolved' as const, resolution: resolution.trim() }
-        : d,
-    );
-    setDisputes(next);
-    saveDisputes(next);
-    logAudit(user, 'dispute.resolve', 'dispute', resolving.id, {
-      examTitle: resolving.examTitle,
-      studentName: resolving.studentName,
-    });
-    setResolving(null);
-    setResolution('');
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function sendMessage(disputeId: string) {
+    if (reply.trim().length < 1) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await apiJson<ApiDispute>(`/disputes/${disputeId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ body: reply.trim() }),
+      });
+      setDisputes((cur) => cur.map((d) => (d.id === disputeId ? updated : d)));
+      setReply('');
+      setReplyFor(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send the reply.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resolveDispute(d: ApiDispute) {
+    setBusy(true);
+    setError(null);
+    try {
+      if (replyFor === d.id && reply.trim().length > 0) {
+        await apiJson(`/disputes/${d.id}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({ body: reply.trim() }),
+        });
+      }
+      const updated = await apiJson<ApiDispute>(`/disputes/${d.id}/resolve`, { method: 'POST' });
+      setDisputes((cur) => cur.map((x) => (x.id === d.id ? updated : x)));
+      setReply('');
+      setReplyFor(null);
+      setNotice('Dispute marked resolved and locked.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resolve the dispute.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div className="sa-section">
       <div className="sa-section-head">
         <h2>Disputes</h2>
+        <div className="sa-row-actions">
+          <Button size="sm" variant="ghost" onClick={() => void load()}>Refresh</Button>
+        </div>
       </div>
 
-      {disputes.length === 0 ? (
-        <Card>
-          <p className="sa-empty">No disputes yet.</p>
-        </Card>
+      {notice && <div className="sa-note" role="status">{notice}</div>}
+      {error && <div className="sa-note" role="alert">{error}</div>}
+
+      {loading ? (
+        <Card><p className="sa-empty">Loading disputes…</p></Card>
+      ) : disputes.length === 0 ? (
+        <Card><p className="sa-empty">No disputes yet.</p></Card>
       ) : (
-        <Card>
-          <ul className="sa-list">
-            {disputes.map((d) => (
-              <li key={d.id} className="sa-list-item">
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="sa-list-title">
-                    {d.examTitle}
-                    {d.questionNumber !== null && ` — Q${d.questionNumber}`}
-                  </div>
-                  <div className="sa-list-meta">
-                    {d.studentName} ({d.studentId}) ·{' '}
-                    {new Date(d.createdAt).toLocaleString()}
-                  </div>
-                  <div style={{ marginTop: 6, fontSize: 13 }}>{d.message}</div>
-                  {d.resolution && (
-                    <div
-                      className="sa-list-meta"
-                      style={{ marginTop: 6, fontStyle: 'italic' }}
-                    >
-                      Resolution: {d.resolution}
+        disputes.map((d) => (
+          <Card key={d.id}>
+            <div className="sa-list-item" style={{ display: 'block' }}>
+              <div className="sa-list-title">
+                {d.question_id ? `Question ${d.question_id}` : 'Exam dispute'}
+              </div>
+              <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0' }}>
+                {d.thread.map((m, i) => (
+                  <li key={i} style={{ padding: '4px 0' }}>
+                    <div className="sa-list-meta">
+                      {m.role} · {new Date(m.created_at).toLocaleString()}
                     </div>
-                  )}
-                </div>
-                <div className="sa-row-actions">
-                  <span className={`sa-badge sa-badge--${d.status}`}>
-                    {d.status}
-                  </span>
-                  {d.status === 'open' && (
+                    <div>{m.body}</div>
+                  </li>
+                ))}
+              </ul>
+              <div className="sa-row-actions" style={{ marginTop: 8 }}>
+                <span className={`sa-badge sa-badge--${d.status}`}>{d.status}</span>
+                {d.status === 'open' && (
+                  <>
                     <Button
                       size="sm"
+                      variant="outline"
                       onClick={() => {
-                        setResolving(d);
-                        setResolution('');
+                        setReplyFor(replyFor === d.id ? null : d.id);
+                        setReply('');
                       }}
                     >
-                      Resolve
+                      {replyFor === d.id ? 'Close reply' : 'Reply'}
                     </Button>
-                  )}
+                    <Button size="sm" onClick={() => void resolveDispute(d)} disabled={busy}>
+                      Resolve & lock
+                    </Button>
+                  </>
+                )}
+              </div>
+              {d.status === 'open' && replyFor === d.id && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="form-field">
+                    <label htmlFor={`sa-reply-${d.id}`}>Reply</label>
+                    <textarea
+                      id={`sa-reply-${d.id}`}
+                      className="form-input"
+                      rows={2}
+                      value={reply}
+                      onChange={(e) => setReply(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-actions">
+                    <Button
+                      size="sm"
+                      onClick={() => void sendMessage(d.id)}
+                      disabled={busy}
+                    >
+                      Send reply
+                    </Button>
+                  </div>
                 </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+              )}
+            </div>
+          </Card>
+        ))
       )}
-
-      <Modal
-        open={!!resolving}
-        onClose={() => setResolving(null)}
-        title="Resolve dispute"
-      >
-        {resolving && (
-          <>
-            <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-              {resolving.studentName} — {resolving.examTitle}
-              {resolving.questionNumber !== null &&
-                ` (Q${resolving.questionNumber})`}
-            </p>
-            <p style={{ fontStyle: 'italic', fontSize: 13 }}>{resolving.message}</p>
-            <div className="form-field">
-              <label htmlFor="res-text">Resolution note</label>
-              <textarea
-                id="res-text"
-                className="form-input"
-                rows={3}
-                value={resolution}
-                onChange={(e) => setResolution(e.target.value)}
-                placeholder="Describe how the dispute was resolved…"
-              />
-            </div>
-            <div className="form-actions">
-              <Button variant="ghost" onClick={() => setResolving(null)}>
-                Cancel
-              </Button>
-              <Button onClick={resolve}>Mark Resolved</Button>
-            </div>
-          </>
-        )}
-      </Modal>
     </div>
   );
 }

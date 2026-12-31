@@ -2,12 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import {
-  addRequest,
-  newRequestId,
-  loadRequests,
-} from '../data/registrationRequests';
-import { findUserByEmailOrPhone, normalizeEmail } from '../data/auth';
 import { registerUser } from '../lib/api';
 import './StudentRegisterPage.css';
 
@@ -16,7 +10,6 @@ interface FormData {
   fatherName: string;
   email: string;
   phone: string;
-  courses: string[];
   password: string;
   confirmPassword: string;
   terms: boolean;
@@ -30,10 +23,6 @@ function validate(form: FormData): Errors {
   if (form.fatherName.trim().length < 2) e.fatherName = 'Enter father name.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Enter a valid email address.';
   if (!/^[+\d][\d\s-]{6,}$/.test(form.phone.trim())) e.phone = 'Enter a valid phone number.';
-  const cleanCourses = form.courses.map((c) => c.trim()).filter(Boolean);
-  if (cleanCourses.length === 0) e.courses = 'Add at least one course you will teach.';
-  const lowered = cleanCourses.map((c) => c.toLowerCase());
-  if (new Set(lowered).size !== lowered.length) e.courses = 'Each course must be unique.';
   if (form.password.length < 8) e.password = 'Password must be at least 8 characters.';
   if (form.confirmPassword !== form.password) e.confirmPassword = 'Passwords do not match.';
   if (!form.terms) e.terms = 'You must accept the terms.';
@@ -43,8 +32,7 @@ function validate(form: FormData): Errors {
 export default function TeacherRegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<FormData>({
-    fullName: '', fatherName: '', email: '', phone: '',
-    courses: [''], password: '', confirmPassword: '', terms: false,
+    fullName: '', fatherName: '', email: '', phone: '', password: '', confirmPassword: '', terms: false,
   });
   const [errors, setErrors] = useState<Errors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -56,38 +44,10 @@ export default function TeacherRegisterPage() {
     setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
-  function updateCourse(i: number, v: string) {
-    setForm((f) => ({
-      ...f,
-      courses: f.courses.map((c, idx) => (idx === i ? v : c)),
-    }));
-    setErrors((e) => ({ ...e, courses: undefined }));
-  }
-  function addCourse() {
-    setForm((f) => ({ ...f, courses: [...f.courses, ''] }));
-  }
-  function removeCourse(i: number) {
-    setForm((f) => ({
-      ...f,
-      courses: f.courses.length > 1 ? f.courses.filter((_, idx) => idx !== i) : [''],
-    }));
-  }
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const errs = validate(form);
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
-
-    const dup = findUserByEmailOrPhone(form.email, form.phone);
-    if (dup.byEmail) { setErrors({ email: `Email already used by ${dup.byEmail.name}.` }); return; }
-    if (dup.byPhone) { setErrors({ phone: `Phone already used by ${dup.byPhone.name}.` }); return; }
-
-    const reqs = loadRequests();
-    if (reqs.some((r) => r.status === 'pending' && r.kind === 'teacher' &&
-                        normalizeEmail(r.email) === normalizeEmail(form.email))) {
-      setErrors({ email: 'A teacher registration with that email is already pending.' });
-      return;
-    }
 
     setSubmitError(null);
     setSubmitting(true);
@@ -98,18 +58,6 @@ export default function TeacherRegisterPage() {
         role: 'teacher',
         fullName: form.fullName,
         phone: form.phone,
-      });
-      const cleanCourses = form.courses.map((c) => c.trim()).filter(Boolean);
-      addRequest({
-        id: newRequestId(),
-        kind: 'teacher',
-        fullName: form.fullName.trim(),
-        fatherName: form.fatherName.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        courses: cleanCourses,
-        submittedAt: new Date().toISOString(),
-        status: 'pending',
       });
       setDone(true);
     } catch (err) {
@@ -147,7 +95,7 @@ export default function TeacherRegisterPage() {
           <div>
             <h1 className="sr-title">Teacher Registration</h1>
             <p className="sr-sub">
-              Fill in your details and the courses you will teach. SysAdmin will assign your Teacher ID after review.
+              Fill in your details. A SuperAdmin approves your account before you can sign in.
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={() => navigate('/exam-entry')}>
@@ -196,29 +144,6 @@ export default function TeacherRegisterPage() {
                 aria-label="Confirm password" autoComplete="new-password" />
               {errors.confirmPassword && <span className="form-error">{errors.confirmPassword}</span>}
             </div>
-          </div>
-
-          <div className="reg-pro__field">
-            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
-              Courses you will teach (you can add more than one)
-            </label>
-            {form.courses.map((c, i) => (
-              <div key={i} style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                <input className="form-input reg-pro__input" placeholder={`Course ${i + 1}`}
-                  value={c} onChange={(e) => updateCourse(i, e.target.value)}
-                  aria-label={`Course ${i + 1}`} />
-                <Button type="button" size="sm" variant="ghost"
-                  onClick={() => removeCourse(i)}
-                  aria-label={`Remove course ${i + 1}`}>
-                  ✕
-                </Button>
-              </div>
-            ))}
-            <Button type="button" size="sm" variant="outline"
-              onClick={addCourse} style={{ alignSelf: 'flex-start', marginTop: 6 }}>
-              + Add another course
-            </Button>
-            {errors.courses && <span className="form-error">{errors.courses}</span>}
           </div>
 
           <div className="reg-pro__footer">

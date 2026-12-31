@@ -1,6 +1,10 @@
 import type { Role, User, AccountStatus } from '../data/auth';
 
-const API_BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+const configuredApiBase = import.meta.env.VITE_API_URL as string | undefined;
+if (!configuredApiBase) {
+  throw new Error('VITE_API_URL is not set. Add it to the root .env file.');
+}
+export const API_BASE = configuredApiBase.replace(/\/$/, '');
 
 const ACCESS_KEY = 'chschool-access-token';
 const REFRESH_KEY = 'chschool-refresh-token';
@@ -27,7 +31,7 @@ interface ErrorEnvelope {
   error?: { code?: string; message?: string };
 }
 
-class AuthApiError extends Error {
+export class AuthApiError extends Error {
   code: string;
   status: number;
 
@@ -232,4 +236,19 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     return fetch(`${API_BASE}${path}`, { ...init, headers: retryHeaders });
   }
   return response;
+}
+
+/** Call the API and return parsed JSON, throwing an AuthApiError on failure. */
+export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiFetch(path, init);
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+/** Read an error envelope from a failed response. */
+export async function responseError(response: Response): Promise<AuthApiError> {
+  return parseError(response);
 }

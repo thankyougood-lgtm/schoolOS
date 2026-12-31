@@ -84,6 +84,15 @@ async def reject_admin(user_id: str, db: DbDep, user: SystemAdminUser) -> User:
     return target
 
 
+@router.get("/students", response_model=list[UserResponse])
+async def list_students(db: DbDep, user: SuperAdminUser) -> list[User]:
+    return list(
+        await db.scalars(
+            select(User).where(User.role == Role.STUDENT.value).order_by(User.created_at)
+        )
+    )
+
+
 @router.get("/teachers/pending", response_model=list[UserResponse])
 async def pending_teachers(db: DbDep, user: SuperAdminUser) -> list[User]:
     return list(

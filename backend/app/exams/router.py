@@ -147,6 +147,28 @@ async def update_exam(
     return exam
 
 
+@router.delete("/{exam_id}", status_code=204)
+async def delete_exam(exam_id: str, db: DbDep, user: TeacherOrSuperUser) -> Response:
+    exam = await get_exam_for_actor(db, user, exam_id)
+    if exam.status != ExamStatus.DRAFT.value:
+        raise AppError(409, "wrong_state", "Only a draft exam can be deleted")
+    questions = list(await db.scalars(select(Question).where(Question.exam_id == exam.id)))
+    for question in questions:
+        await db.delete(question)
+    if user.role == Role.SUPER_ADMIN.value:
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="exam.deleted",
+            target_type="exam",
+            target_id=exam.id,
+            metadata={"exam_id": exam.id},
+        )
+    await db.delete(exam)
+    await db.commit()
+    return Response(status_code=204)
+
+
 @router.post("/{exam_id}/schedule", response_model=ExamResponse)
 async def schedule_exam(
     exam_id: str,
