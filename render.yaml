@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: schoolos-api
+    name: schoolos-api-b12x
     runtime: python
     region: ohio
     plan: free
@@ -27,12 +27,12 @@ services:
       - key: APP_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: '["https://schoolos-web.onrender.com"]'
+        value: '["https://schoolos-web-b12x.onrender.com"]'
       - key: VERIFICATION_BASE_URL
-        value: https://schoolos-api.onrender.com
+        value: https://schoolos-api-b12x.onrender.com
 
   - type: web
-    name: schoolos-web
+    name: schoolos-web-b12x
     runtime: static
     rootDir: frontend
     buildCommand: npm ci && npm run build
@@ -40,7 +40,7 @@ services:
     autoDeployTrigger: checksPass
     envVars:
       - key: VITE_API_URL
-        value: https://schoolos-api.onrender.com
+        value: https://schoolos-api-b12x.onrender.com
     routes:
       - type: rewrite
         source: /*

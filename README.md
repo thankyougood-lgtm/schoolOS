@@ -110,7 +110,7 @@ not run on app boot.
 
 Render free web services sleep after 15 minutes idle. The frontend shows a
 "Waking up server…" notice when a request takes more than 3 seconds. For exam windows,
-ping `https://schoolos-api.onrender.com/health` every 10 minutes with a free cron.
+ping `https://schoolos-api-b12x.onrender.com/health` every 10 minutes with a free cron.
 
 ### 6. First accounts
 
