@@ -1,13 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin.router import router as admin_router
 from app.attempts.router import router as attempts_router
 from app.auth.router import router as auth_router
 from app.config import Settings, get_settings
 from app.courses.router import router as courses_router
-from app.db import utcnow
+from app.db import create_database_engine, utcnow
 from app.disputes.router import router as disputes_router
 from app.errors import error_response, register_error_handlers
 from app.exams.router import router as exams_router
@@ -35,7 +35,7 @@ def create_app(
         openapi_url=None if is_production else "/openapi.json",
     )
     if session_factory is None:
-        engine = create_async_engine(settings.database_url)
+        engine = create_database_engine(settings.database_url)
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     app.state.settings = settings

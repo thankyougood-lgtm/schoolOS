@@ -104,3 +104,21 @@
   font-size: 11px;
 }
 
+@media (max-width: 600px) {
+  .btn--sm,
+  .btn--md {
+    min-height: 44px;
+  }
+  .btn--sm {
+    padding: 0 var(--space-4);
+    font-size: 14px;
+  }
+  .form-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .form-actions {
+    flex-wrap: wrap;
+  }
+}
+

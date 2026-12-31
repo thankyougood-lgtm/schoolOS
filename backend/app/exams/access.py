@@ -42,21 +42,50 @@ def exam_effective_end(exam: Exam) -> datetime | None:
 
 
 def attempt_effective_end(exam: Exam, attempt: ExamAttempt) -> datetime:
-    own_end = ensure_utc(attempt.started_at) + timedelta(minutes=exam.duration_minutes)
+    own_end = ensure_utc(attempt.started_at) + timedelta(
+        minutes=exam.duration_minutes, seconds=attempt.paused_seconds or 0
+    )
     exam_end = exam_effective_end(exam)
     if exam_end is None:
         return own_end
     return min(own_end, exam_end)
 
 
+def _timer_now(attempt: ExamAttempt, now: datetime) -> datetime:
+    # While a student is out of the exam, the personal timer is frozen.
+    if (
+        attempt.status == AttemptStatus.REENTRY_REQUIRED.value
+        and attempt.lapsed_at is not None
+    ):
+        return ensure_utc(attempt.lapsed_at)
+    return now
+
+
 def remaining_seconds(exam: Exam, attempt: ExamAttempt, now: datetime) -> int:
+    exam_end = exam_effective_end(exam)
+    if exam_end is not None and now >= exam_end:
+        return 0
     end = attempt_effective_end(exam, attempt)
-    delta = (end - now).total_seconds()
+    delta = (end - _timer_now(attempt, now)).total_seconds()
     return max(0, int(delta))
 
 
 def is_attempt_expired(exam: Exam, attempt: ExamAttempt, now: datetime) -> bool:
-    return now >= attempt_effective_end(exam, attempt)
+    # The exam window still closes on wall-clock time; the pause only extends
+    # the student's own time inside that window.
+    exam_end = exam_effective_end(exam)
+    if exam_end is not None and now >= exam_end:
+        return True
+    return _timer_now(attempt, now) >= attempt_effective_end(exam, attempt)
+
+
+def exam_targets_student(exam: Exam, student: User) -> bool:
+    # Empty lists are legacy exams without restrictions.
+    if exam.target_grades and student.grade not in exam.target_grades:
+        return False
+    if exam.target_sections and student.section not in exam.target_sections:
+        return False
+    return True
 
 
 async def get_exam_for_actor(db: AsyncSession, actor: User, exam_id: str) -> Exam:

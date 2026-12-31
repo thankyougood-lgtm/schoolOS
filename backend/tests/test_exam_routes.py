@@ -93,7 +93,13 @@ async def test_teacher_creates_exam_and_question_in_draft(
 
     created = await client.post(
         "/exams",
-        json={"course_id": course.id, "title": "Midterm", "duration_minutes": 45},
+        json={
+            "course_id": course.id,
+            "title": "Midterm",
+            "duration_minutes": 45,
+            "target_grades": ["Grade 10"],
+            "target_sections": ["A"],
+        },
     )
     assert created.status_code == 201
     exam_id = created.json()["id"]
@@ -102,7 +108,13 @@ async def test_teacher_creates_exam_and_question_in_draft(
 
     bad_duration = await client.post(
         "/exams",
-        json={"course_id": course.id, "title": "Bad", "duration_minutes": 0},
+        json={
+            "course_id": course.id,
+            "title": "Bad",
+            "duration_minutes": 0,
+            "target_grades": ["Grade 10"],
+            "target_sections": ["A"],
+        },
     )
     assert bad_duration.status_code == 400
     assert bad_duration.json()["error"]["code"] == "validation_error"
@@ -182,13 +194,25 @@ async def test_exam_routes_enforce_ownership_and_roles(
     assert (await client.get(f"/exams/{exam.id}")).status_code == 403
     create_in_other_course = await client.post(
         "/exams",
-        json={"course_id": course.id, "title": "x", "duration_minutes": 10},
+        json={
+            "course_id": course.id,
+            "title": "x",
+            "duration_minutes": 10,
+            "target_grades": ["Grade 10"],
+            "target_sections": ["A"],
+        },
     )
     assert create_in_other_course.status_code == 403
     assert (await client.get("/exams")).json() == []
     own_exam = await client.post(
         "/exams",
-        json={"course_id": other_course.id, "title": "Mine", "duration_minutes": 10},
+        json={
+            "course_id": other_course.id,
+            "title": "Mine",
+            "duration_minutes": 10,
+            "target_grades": ["Grade 10"],
+            "target_sections": ["A"],
+        },
     )
     assert own_exam.status_code == 201
     assert len((await client.get("/exams")).json()) == 1

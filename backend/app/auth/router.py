@@ -111,7 +111,8 @@ async def register(body: RegisterRequest, db: DbDep, settings: SettingsDep) -> U
     if body.role is Role.STUDENT:
         profile = {
             "date_of_birth": body.date_of_birth,
-            "grade": body.grade.strip(),
+            "grade": body.grade,
+            "section": body.section,
             "guardian_name": body.guardian_name.strip(),
             "guardian_phone": body.guardian_phone.strip(),
         }

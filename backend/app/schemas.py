@@ -4,6 +4,21 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from app.models import ExamStatus, Role, UserStatus
 
+GRADES = ("Grade 9", "Grade 10", "Grade 11", "Grade 12")
+SECTIONS = ("A", "B", "C")
+
+
+def _clean_targets(values: list[str], allowed: tuple[str, ...], label: str) -> list[str]:
+    cleaned: list[str] = []
+    for value in values:
+        if value not in allowed:
+            raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
+        if value not in cleaned:
+            cleaned.append(value)
+    if not cleaned:
+        raise ValueError(f"Choose at least one {label}")
+    return cleaned
+
 
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -14,6 +29,7 @@ class UserResponse(BaseModel):
     phone: str = ""
     date_of_birth: date | None = None
     grade: str = ""
+    section: str = ""
     guardian_name: str = ""
     guardian_phone: str = ""
     father_name: str = ""
@@ -31,9 +47,19 @@ class RegisterRequest(BaseModel):
     phone: str = Field(default="", max_length=32)
     date_of_birth: date | None = None
     grade: str = Field(default="", max_length=32)
+    section: str = Field(default="", max_length=8)
     guardian_name: str = Field(default="", max_length=160)
     guardian_phone: str = Field(default="", max_length=32)
     father_name: str = Field(default="", max_length=160)
+
+    @model_validator(mode="after")
+    def validate_student_grade_section(self) -> "RegisterRequest":
+        if self.role is Role.STUDENT:
+            if self.grade not in GRADES:
+                raise ValueError("grade must be Grade 9, Grade 10, Grade 11, or Grade 12")
+            if self.section not in SECTIONS:
+                raise ValueError("section must be A, B, or C")
+        return self
 
     @field_validator("date_of_birth")
     @classmethod
@@ -137,11 +163,35 @@ class ExamCreate(BaseModel):
     course_id: str
     title: str = Field(min_length=1, max_length=255)
     duration_minutes: int = Field(ge=1)
+    target_grades: list[str] = Field(min_length=1)
+    target_sections: list[str] = Field(min_length=1)
+
+    @field_validator("target_grades")
+    @classmethod
+    def valid_target_grades(cls, value: list[str]) -> list[str]:
+        return _clean_targets(value, GRADES, "grade")
+
+    @field_validator("target_sections")
+    @classmethod
+    def valid_target_sections(cls, value: list[str]) -> list[str]:
+        return _clean_targets(value, SECTIONS, "section")
 
 
 class ExamUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     duration_minutes: int | None = Field(default=None, ge=1)
+    target_grades: list[str] | None = Field(default=None, min_length=1)
+    target_sections: list[str] | None = Field(default=None, min_length=1)
+
+    @field_validator("target_grades")
+    @classmethod
+    def valid_target_grades(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _clean_targets(value, GRADES, "grade")
+
+    @field_validator("target_sections")
+    @classmethod
+    def valid_target_sections(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _clean_targets(value, SECTIONS, "section")
 
 
 class ExamScheduleRequest(BaseModel):
@@ -167,6 +217,8 @@ class ExamResponse(BaseModel):
     status: ExamStatus
     published_at: datetime | None
     time_extension_seconds: int
+    target_grades: list[str]
+    target_sections: list[str]
 
 
 class ExtensionRequest(BaseModel):

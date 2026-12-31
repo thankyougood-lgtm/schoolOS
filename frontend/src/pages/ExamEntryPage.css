@@ -277,12 +277,13 @@
 }
 
 @media (max-width: 900px) {
-  .ee-layout { grid-template-columns: 1fr; }
-  .ee-sidebar { position: static; }
+  .ee-layout { grid-template-columns: minmax(0, 1fr); }
+  .ee-sidebar { position: static; min-width: 0; }
   .ee-nav {
     flex-direction: row;
     overflow-x: auto;
     padding: var(--space-2);
+    max-width: 100%;
   }
   .ee-nav-btn { flex: 0 0 auto; padding: var(--space-2) var(--space-3); font-size: 13px; }
   .ee-grid-2,
@@ -576,6 +577,31 @@
   .ee-points-inline span {
     display: none;
   }
+  .ee-form--compact .form-input {
+    min-height: 44px;
+    padding: 10px;
+    font-size: 16px;
+  }
+  .ee-question--compact textarea.form-input {
+    font-size: 16px;
+  }
+  .ee-question--compact .ee-option-row .form-input {
+    min-height: 44px;
+    padding: 10px;
+    font-size: 16px;
+  }
+  .ee-checkbox-row {
+    gap: 8px 14px;
+  }
+  .ee-checkbox,
+  .ee-form--compact .ee-checkbox {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .ee-checkbox input {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -741,4 +767,25 @@
 .ee-add-q-inline:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+
+.ee-field-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.ee-checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+.ee-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
 }

@@ -47,6 +47,7 @@ class AttemptStatus(StrEnum):
     REENTRY_REQUIRED = "reentry_required"
     SUBMITTED = "submitted"
     FORCE_SUBMITTED = "force_submitted"
+    INVALIDATED = "invalidated"
 
 
 class User(Base):
@@ -58,6 +59,7 @@ class User(Base):
     phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
     grade: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    section: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     guardian_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     guardian_phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     father_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
@@ -104,6 +106,9 @@ class Exam(Base):
     reentry_code_encrypted: Mapped[str | None] = mapped_column(String(512))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     time_extension_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Empty lists mean no restriction (legacy exams); new exams always set both.
+    target_grades: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    target_sections: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
 
 
 class Question(Base):
@@ -146,6 +151,8 @@ class ExamAttempt(Base):
     regraded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     reentry_failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reentry_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Seconds spent away; these extend the student's own deadline.
+    paused_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class Answer(Base):

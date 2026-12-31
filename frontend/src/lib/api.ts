@@ -52,6 +52,7 @@ export async function registerUser(input: {
   phone?: string;
   dateOfBirth?: string;
   grade?: string;
+  section?: string;
   guardianName?: string;
   guardianPhone?: string;
   fatherName?: string;

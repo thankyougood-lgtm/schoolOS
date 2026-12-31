@@ -83,7 +83,10 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
+  min-width: 0;
+  max-width: 100%;
 }
+.sp-identity > div { min-width: 0; }
 
 .sp-avatar {
   display: inline-flex;
@@ -98,8 +101,8 @@
   font-size: 13px;
 }
 
-.sp-name { font-weight: 600; font-size: 14px; }
-.sp-id { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+.sp-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-id { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .sp-content { min-width: 0; }
 
@@ -220,12 +223,13 @@
 .sp-row-actions { display: flex; gap: var(--space-2); justify-content: flex-end; white-space: nowrap; }
 
 @media (max-width: 900px) {
-  .sp-layout { grid-template-columns: 1fr; }
-  .sp-sidebar { position: static; }
+  .sp-layout { grid-template-columns: minmax(0, 1fr); }
+  .sp-sidebar { position: static; min-width: 0; }
   .sp-nav {
     flex-direction: row;
     overflow-x: auto;
     padding: var(--space-2);
+    max-width: 100%;
   }
   .sp-nav-btn { flex: 0 0 auto; padding: var(--space-2) var(--space-3); font-size: 13px; }
 }
@@ -233,6 +237,12 @@
 @media (max-width: 600px) {
   .sp-page { padding: var(--space-4) var(--space-3); }
   .sp-header { align-items: flex-start; }
+  .sp-input,
+  .sp-select,
+  .sp-textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
 }
 
 /* --- Online Exam cards --- */

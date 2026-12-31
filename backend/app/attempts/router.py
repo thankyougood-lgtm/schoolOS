@@ -14,6 +14,7 @@ from app.exams.access import (
     attempt_is_active,
     ensure_utc,
     exam_effective_end,
+    exam_targets_student,
     force_submit_if_expired,
     get_own_attempt,
     platform_code_hash,
@@ -69,6 +70,8 @@ async def _load_active_attempt(
         if await force_submit_if_expired(db, attempt, exam, now):
             await db.commit()
             raise AppError(409, "exam_ended", "Your time for this exam has ended")
+    if attempt.status == AttemptStatus.INVALIDATED.value:
+        raise AppError(409, "attempt_invalidated", "Your attempt was nullified by your teacher")
     if exam.status in exam_over_statuses and attempt.status in {
         AttemptStatus.SUBMITTED.value,
         AttemptStatus.FORCE_SUBMITTED.value,
@@ -80,6 +83,8 @@ async def _load_active_attempt(
             "reentry_required",
             "You must re-enter with a valid re-entry code to resume this attempt",
         )
+    if attempt.status == AttemptStatus.FORCE_SUBMITTED.value:
+        raise AppError(409, "exam_ended", "Your time for this exam has ended")
     if attempt.status != AttemptStatus.IN_PROGRESS.value:
         raise AppError(409, "wrong_state", "This attempt is not active")
     return attempt, exam, now
@@ -104,12 +109,18 @@ async def start_attempt(
         raise AppError(409, "exam_ended", "This exam has ended")
     if exam.status != ExamStatus.LIVE.value:
         raise AppError(409, "wrong_state", "This exam is not live")
+    if not exam_targets_student(exam, user):
+        raise AppError(403, "forbidden", "This exam is not assigned to your grade or section")
     now = utcnow()
 
     existing = await db.scalar(
         select(ExamAttempt).where(ExamAttempt.exam_id == exam.id, ExamAttempt.student_id == user.id)
     )
     if existing is not None:
+        if existing.status == AttemptStatus.INVALIDATED.value:
+            raise AppError(
+                409, "attempt_invalidated", "Your attempt was nullified by your teacher"
+            )
         if existing.status == AttemptStatus.REENTRY_REQUIRED.value:
             raise AppError(409, "reentry_required", "Re-entry is required to resume this attempt")
         if attempt_is_active(existing):
@@ -191,6 +202,8 @@ async def available_exams(db: DbDep, user: StudentUser) -> list[dict[str, Any]]:
     now = utcnow()
     available: list[dict[str, Any]] = []
     for exam in exams:
+        if not exam_targets_student(exam, user):
+            continue
         end = exam_effective_end(exam)
         if end is not None and end <= now:
             continue
@@ -361,6 +374,8 @@ async def record_away_event(
 ) -> dict[str, Any]:
     attempt, exam = await get_own_attempt(db, user, attempt_id)
     now = utcnow()
+    if attempt.status == AttemptStatus.INVALIDATED.value:
+        raise AppError(409, "attempt_invalidated", "Your attempt was nullified by your teacher")
     if attempt_is_active(attempt) and await force_submit_if_expired(db, attempt, exam, now):
         await db.commit()
         raise AppError(409, "exam_ended", "Your time for this exam has ended")
@@ -403,6 +418,9 @@ async def reentry_attempt(
     attempt, exam = await get_own_attempt(db, user, attempt_id)
     now = utcnow()
 
+    # Nullified is final: report it even after the exam has ended.
+    if attempt.status == AttemptStatus.INVALIDATED.value:
+        raise AppError(409, "attempt_invalidated", "Your attempt was nullified by your teacher")
     if exam.status in {
         ExamStatus.ENDED.value,
         ExamStatus.REVIEW.value,
@@ -420,12 +438,14 @@ async def reentry_attempt(
     if attempt.status != AttemptStatus.REENTRY_REQUIRED.value:
         raise AppError(409, "wrong_state", "This attempt does not require re-entry")
 
-    if attempt.reentry_locked_until is not None and now < ensure_utc(attempt.reentry_locked_until):
-        raise AppError(429, "reentry_rate_limited", "Too many failed re-entry attempts")
-
+    # The window can close while the student is away; settle the attempt before
+    # checking a rate-limit lock so the student is not stuck in re-entry limbo.
     if await force_submit_if_expired(db, attempt, exam, now):
         await db.commit()
         raise AppError(409, "exam_ended", "Your time for this exam has ended")
+
+    if attempt.reentry_locked_until is not None and now < ensure_utc(attempt.reentry_locked_until):
+        raise AppError(429, "reentry_rate_limited", "Too many failed re-entry attempts")
 
     platform_hash = await platform_code_hash(db)
     valid = (
@@ -456,6 +476,8 @@ async def reentry_attempt(
             raise AppError(429, "reentry_rate_limited", "Too many failed re-entry attempts")
         raise AppError(400, "reentry_code_invalid", "Invalid re-entry code")
 
+    pause_start = ensure_utc(attempt.lapsed_at) if attempt.lapsed_at else now
+    attempt.paused_seconds += max(0, int((now - pause_start).total_seconds()))
     attempt.reentry_failed_attempts = 0
     attempt.reentry_locked_until = None
     attempt.re_entry_count += 1

@@ -12,6 +12,7 @@ import './ExamEntryPage.css';
 const navItems = [
   { to: 'create', label: 'Create New Exam', icon: 'plus' as const },
   { to: 'bank', label: 'Exam Bank', icon: 'list' as const },
+  { to: 'live', label: 'Live Exam', icon: 'eye' as const },
   { to: 'result', label: 'Student Results', icon: 'chart' as const },
 ];
 

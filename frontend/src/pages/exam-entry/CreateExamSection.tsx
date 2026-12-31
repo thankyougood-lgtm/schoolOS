@@ -20,6 +20,8 @@ interface FormData {
   durationMinutes: string;
   scheduledStart: string;
   scheduledEnd: string;
+  targetGrades: string[];
+  targetSections: string[];
   questions: FormQuestion[];
 }
 
@@ -31,7 +33,12 @@ interface ApiExam {
   scheduled_start: string | null;
   scheduled_end: string | null;
   status: string;
+  target_grades: string[];
+  target_sections: string[];
 }
+
+const GRADES = ['Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+const SECTIONS = ['A', 'B', 'C'];
 
 interface ApiQuestion {
   id: string;
@@ -47,6 +54,8 @@ const EMPTY_FORM: FormData = {
   durationMinutes: '60',
   scheduledStart: '',
   scheduledEnd: '',
+  targetGrades: [],
+  targetSections: [],
   questions: [],
 };
 
@@ -93,8 +102,14 @@ function validateForm(form: FormData): Record<string, string> {
       new Date(form.scheduledEnd) <= new Date(form.scheduledStart)) {
     errs.scheduledEnd = 'End must be after start.';
   }
+  if (form.targetGrades.length === 0) errs.targetGrades = 'Choose at least one grade.';
+  if (form.targetSections.length === 0) errs.targetSections = 'Choose at least one section.';
   if (form.questions.length === 0) errs.questions = 'Add at least one question.';
   return errs;
+}
+
+function toggleValue(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 }
 
 export default function CreateExamSection() {
@@ -128,6 +143,8 @@ export default function CreateExamSection() {
           durationMinutes: String(exam.duration_minutes),
           scheduledStart: toLocalInput(exam.scheduled_start),
           scheduledEnd: toLocalInput(exam.scheduled_end),
+          targetGrades: exam.target_grades ?? [],
+          targetSections: exam.target_sections ?? [],
           questions: questions.map((q) => ({
             id: q.id,
             prompt: q.prompt,
@@ -222,6 +239,8 @@ export default function CreateExamSection() {
           body: JSON.stringify({
             title: form.title.trim(),
             duration_minutes: parseInt(form.durationMinutes, 10),
+            target_grades: form.targetGrades,
+            target_sections: form.targetSections,
           }),
         });
         const keptIds = new Set(
@@ -258,6 +277,8 @@ export default function CreateExamSection() {
             course_id: activeCourse.id,
             title: form.title.trim(),
             duration_minutes: parseInt(form.durationMinutes, 10),
+            target_grades: form.targetGrades,
+            target_sections: form.targetSections,
           }),
         });
         examId = created.id;
@@ -357,6 +378,40 @@ export default function CreateExamSection() {
           </div>
           <div className="ee-inline-hint">
             Set both start and end to submit the exam for SuperAdmin review. An exam never starts on its own.
+          </div>
+
+          <div className="form-field">
+            <span className="ee-field-label">Who takes this exam? Grades</span>
+            <div className="ee-checkbox-row" role="group" aria-label="Target grades">
+              {GRADES.map((g) => (
+                <label key={g} className="ee-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={form.targetGrades.includes(g)}
+                    onChange={() => updateField('targetGrades', toggleValue(form.targetGrades, g))}
+                  />
+                  <span>{g}</span>
+                </label>
+              ))}
+            </div>
+            {errors.targetGrades && <div className="form-error" role="alert">{errors.targetGrades}</div>}
+          </div>
+
+          <div className="form-field">
+            <span className="ee-field-label">Sections</span>
+            <div className="ee-checkbox-row" role="group" aria-label="Target sections">
+              {SECTIONS.map((s) => (
+                <label key={s} className="ee-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={form.targetSections.includes(s)}
+                    onChange={() => updateField('targetSections', toggleValue(form.targetSections, s))}
+                  />
+                  <span>Section {s}</span>
+                </label>
+              ))}
+            </div>
+            {errors.targetSections && <div className="form-error" role="alert">{errors.targetSections}</div>}
           </div>
 
           <div className="ee-section-head">

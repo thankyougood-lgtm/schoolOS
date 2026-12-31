@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Answer, ExamAttempt, Question
+from app.models import Answer, AttemptStatus, ExamAttempt, Question
 
 
 async def grade_attempt(db: AsyncSession, attempt_id: str) -> int:
@@ -30,7 +30,14 @@ async def grade_exam_questions(db: AsyncSession, exam_id: str) -> dict[str, int]
     question_ids = {question.id for question in questions}
     correct = {question.id: question.correct_option for question in questions}
     points = {question.id: question.points for question in questions}
-    attempts = list(await db.scalars(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id)))
+    attempts = list(
+        await db.scalars(
+            select(ExamAttempt).where(
+                ExamAttempt.exam_id == exam_id,
+                ExamAttempt.status != AttemptStatus.INVALIDATED.value,
+            )
+        )
+    )
     attempts_by_id = {attempt.id: attempt for attempt in attempts}
     scores = {attempt.id: 0 for attempt in attempts}
     if scores:

@@ -1,13 +1,18 @@
+import json
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlparse
 
-from pydantic import model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # One shared .env at the project root configures both backend and frontend.
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 DEV_SECRET = "dev-change-me"
+PLACEHOLDER_SECRET = "replace-with-a-long-random-secret"
+UNSAFE_SECRETS = {DEV_SECRET, PLACEHOLDER_SECRET}
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0")
 
 
@@ -30,7 +35,22 @@ class Settings(BaseSettings):
 
     # Browser origins allowed to call the API. The client sends JWTs in the
     # Authorization header, so credentials (cookies) stay disabled.
-    cors_origins: list[str] = ["http://localhost:3001"]
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3001"]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            parsed = json.loads(text)
+            if not isinstance(parsed, list):
+                raise ValueError("CORS_ORIGINS must be a list")
+            return parsed
+        return [item.strip().rstrip("/") for item in text.split(",") if item.strip()]
 
     # Secret used to sign short-lived resumption tokens and verification links.
     app_secret: str = DEV_SECRET
@@ -47,12 +67,26 @@ class Settings(BaseSettings):
 
         problems: list[str] = []
         for name, value in (("JWT_SECRET", self.jwt_secret), ("APP_SECRET", self.app_secret)):
-            if value == DEV_SECRET or len(value) < 32:
+            if value in UNSAFE_SECRETS or len(value) < 32:
                 problems.append(f"{name} must be a random value of at least 32 characters")
-        if any(host in origin for origin in self.cors_origins for host in LOCAL_HOSTS):
-            problems.append("CORS_ORIGINS must not contain localhost or 127.0.0.1 in production")
-        if any(host in self.verification_base_url for host in LOCAL_HOSTS):
-            problems.append("VERIFICATION_BASE_URL must not point to localhost in production")
+        for origin in self.cors_origins:
+            parsed = urlparse(origin)
+            if parsed.scheme not in {"http", "https"} or parsed.hostname is None:
+                problems.append(f"CORS_ORIGINS has an invalid origin: {origin}")
+            elif parsed.hostname in LOCAL_HOSTS:
+                problems.append(
+                    "CORS_ORIGINS must not contain localhost or 127.0.0.1 in production"
+                )
+        verification = urlparse(self.verification_base_url)
+        if (
+            verification.scheme != "https"
+            or verification.hostname is None
+            or verification.hostname in LOCAL_HOSTS
+        ):
+            problems.append(
+                "VERIFICATION_BASE_URL must be an https URL and must not point to "
+                "localhost in production"
+            )
         if problems:
             raise ValueError("Invalid production configuration: " + "; ".join(problems))
         return self

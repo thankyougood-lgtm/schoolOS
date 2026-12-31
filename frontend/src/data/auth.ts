@@ -10,6 +10,11 @@ export interface User {
   role: Role;
   subject?: string;
   grade?: string;
+  section?: string;
+  dateOfBirth?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  fatherName?: string;
   accountStatus: AccountStatus;
   createdAt: string;
   adminId?: string;
@@ -125,6 +130,11 @@ export function loadUser(): User | null {
       role: (p.role ?? 'student') as Role,
       subject: p.subject,
       grade: p.grade,
+      section: p.section,
+      dateOfBirth: p.dateOfBirth,
+      guardianName: p.guardianName,
+      guardianPhone: p.guardianPhone,
+      fatherName: p.fatherName,
       accountStatus: (p.accountStatus ?? 'active') as AccountStatus,
       createdAt: p.createdAt ?? new Date().toISOString(),
       adminId: p.adminId,

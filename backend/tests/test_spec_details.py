@@ -141,6 +141,8 @@ async def test_super_admin_actions_write_audit_events(
             "course_id": course.id,
             "title": "Super exam",
             "duration_minutes": 30,
+            "target_grades": ["Grade 10"],
+            "target_sections": ["A"],
         },
     )
     assert exam.status_code == 201

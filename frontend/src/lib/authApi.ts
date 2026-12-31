@@ -14,6 +14,12 @@ export interface ApiUser {
   email: string;
   full_name?: string;
   phone?: string;
+  date_of_birth?: string | null;
+  grade?: string;
+  section?: string;
+  guardian_name?: string;
+  guardian_phone?: string;
+  father_name?: string;
   role: 'student' | 'teacher' | 'super_admin' | 'system_admin';
   status: AccountStatus;
   created_at: string;
@@ -79,6 +85,12 @@ function toAuthUser(apiUser: ApiUser): User {
     name: apiUser.full_name || apiUser.email.split('@')[0],
     email: apiUser.email,
     phone: apiUser.phone ?? '',
+    dateOfBirth: apiUser.date_of_birth ?? '',
+    grade: apiUser.grade ?? '',
+    section: apiUser.section ?? '',
+    guardianName: apiUser.guardian_name ?? '',
+    guardianPhone: apiUser.guardian_phone ?? '',
+    fatherName: apiUser.father_name ?? '',
     role: roleFromApi(apiUser.role),
     accountStatus: apiUser.status,
     createdAt: apiUser.created_at,
@@ -152,6 +164,7 @@ export interface RegisterAccountInput {
   phone?: string;
   dateOfBirth?: string;
   grade?: string;
+  section?: string;
   guardianName?: string;
   guardianPhone?: string;
   fatherName?: string;
@@ -165,6 +178,7 @@ export async function registerAccount({
   phone = '',
   dateOfBirth = '',
   grade = '',
+  section = '',
   guardianName = '',
   guardianPhone = '',
   fatherName = '',
@@ -180,6 +194,7 @@ export async function registerAccount({
       phone: phone.trim(),
       date_of_birth: dateOfBirth || null,
       grade: grade.trim(),
+      section: section.trim(),
       guardian_name: guardianName.trim(),
       guardian_phone: guardianPhone.trim(),
       father_name: fatherName.trim(),

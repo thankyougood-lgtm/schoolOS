@@ -15,12 +15,14 @@ from app.exams.access import (
     exam_effective_end,
     get_exam_for_actor,
     get_question,
+    remaining_seconds,
     to_iso,
 )
 from app.exams.state_machine import transition_exam
 from app.grading import grade_attempt, grade_exam_questions
 from app.models import (
     Answer,
+    AttemptStatus,
     AwayEvent,
     Course,
     Exam,
@@ -89,6 +91,8 @@ async def create_exam(body: ExamCreate, db: DbDep, user: TeacherOrSuperUser) -> 
         duration_minutes=body.duration_minutes,
         status=ExamStatus.DRAFT.value,
         time_extension_seconds=0,
+        target_grades=body.target_grades,
+        target_sections=body.target_sections,
     )
     db.add(exam)
     await db.flush()
@@ -133,6 +137,10 @@ async def update_exam(
         exam.title = body.title
     if body.duration_minutes is not None:
         exam.duration_minutes = body.duration_minutes
+    if body.target_grades is not None:
+        exam.target_grades = body.target_grades
+    if body.target_sections is not None:
+        exam.target_sections = body.target_sections
     if user.role == Role.SUPER_ADMIN.value:
         record_audit(
             db,
@@ -591,6 +599,8 @@ async def _build_results(db: AsyncSession, exam: Exam) -> dict[str, Any]:
                 "attempt_id": attempt.id,
                 "student_id": student.id,
                 "student_email": student.email,
+                "student_grade": student.grade,
+                "student_section": student.section,
                 "score": attempt.score,
                 "status": attempt.status,
                 "submitted_at": to_iso(attempt.submitted_at),
@@ -631,6 +641,116 @@ async def _build_results(db: AsyncSession, exam: Exam) -> dict[str, Any]:
         "status": exam.status,
         "attempts": attempts_payload,
         "question_stats": question_stats,
+    }
+
+
+@router.get("/{exam_id}/live-monitor")
+async def live_exam_monitor(
+    exam_id: str, db: DbDep, user: TeacherOrSuperUser
+) -> dict[str, Any]:
+    exam = await get_exam_for_actor(db, user, exam_id)
+    if exam.status != ExamStatus.LIVE.value:
+        raise AppError(409, "wrong_state", "Live monitoring is only available for a live exam")
+    now = utcnow()
+    rows = await db.execute(
+        select(ExamAttempt, User)
+        .join(User, User.id == ExamAttempt.student_id)
+        .where(ExamAttempt.exam_id == exam.id)
+        .order_by(User.email)
+    )
+    pairs = list(rows.all())
+    attempt_ids = [attempt.id for attempt, _ in pairs]
+    events_by_attempt: dict[str, list[AwayEvent]] = {}
+    if attempt_ids:
+        events = await db.scalars(
+            select(AwayEvent)
+            .where(AwayEvent.attempt_id.in_(attempt_ids))
+            .order_by(AwayEvent.started_at)
+        )
+        for event in events:
+            events_by_attempt.setdefault(event.attempt_id, []).append(event)
+
+    students = []
+    for attempt, student in pairs:
+        attempt_events = events_by_attempt.get(attempt.id, [])
+        students.append(
+            {
+                "attempt_id": attempt.id,
+                "student_id": student.id,
+                "student_name": student.full_name,
+                "student_email": student.email,
+                "grade": student.grade,
+                "section": student.section,
+                "status": attempt.status,
+                "score": attempt.score,
+                "started_at": to_iso(attempt.started_at),
+                "submitted_at": to_iso(attempt.submitted_at),
+                "lapsed_at": to_iso(attempt.lapsed_at),
+                "remaining_seconds": remaining_seconds(exam, attempt, now),
+                "re_entry_count": attempt.re_entry_count,
+                "away_events": [
+                    {
+                        "type": event.type,
+                        "started_at": to_iso(event.started_at),
+                        "resumed_at": to_iso(event.resumed_at),
+                    }
+                    for event in attempt_events
+                ],
+            }
+        )
+    return {
+        "exam_id": exam.id,
+        "title": exam.title,
+        "status": exam.status,
+        "server_time": to_iso(now),
+        "students": students,
+    }
+
+
+@router.post("/{exam_id}/attempts/{attempt_id}/invalidate")
+async def invalidate_attempt(
+    exam_id: str, attempt_id: str, db: DbDep, user: TeacherOrSuperUser
+) -> dict[str, Any]:
+    exam = await get_exam_for_actor(db, user, exam_id)
+    if exam.status not in {
+        ExamStatus.LIVE.value,
+        ExamStatus.ENDED.value,
+        ExamStatus.REVIEW.value,
+        ExamStatus.PUBLISHED.value,
+        ExamStatus.ARCHIVED.value,
+    }:
+        raise AppError(
+            409, "wrong_state", "Attempts can only be nullified during or after a live exam"
+        )
+    attempt = await db.get(ExamAttempt, attempt_id)
+    if attempt is None or attempt.exam_id != exam.id:
+        raise AppError(404, "not_found", "Attempt not found")
+    now = utcnow()
+    if attempt.status != AttemptStatus.INVALIDATED.value:
+        attempt.status = AttemptStatus.INVALIDATED.value
+        attempt.score = 0
+        if attempt.submitted_at is None:
+            attempt.submitted_at = now
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="attempt.invalidated",
+            target_type="attempt",
+            target_id=attempt.id,
+            metadata={
+                "exam_id": exam.id,
+                "student_id": attempt.student_id,
+            },
+            now=now,
+        )
+        await db.commit()
+        await db.refresh(attempt)
+    return {
+        "attempt_id": attempt.id,
+        "exam_id": exam.id,
+        "status": attempt.status,
+        "score": attempt.score,
+        "server_time": to_iso(now),
     }
 
 

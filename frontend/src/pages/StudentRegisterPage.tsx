@@ -12,6 +12,7 @@ interface FormData {
   phone: string;
   dob: string;
   grade: string;
+  section: string;
   guardianName: string;
   guardianPhone: string;
   password: string;
@@ -22,6 +23,7 @@ interface FormData {
 type Errors = Partial<Record<keyof FormData, string>>;
 
 const GRADES = ['Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+const SECTIONS = ['A', 'B', 'C'];
 
 function validate(form: FormData): Errors {
   const e: Errors = {};
@@ -31,6 +33,7 @@ function validate(form: FormData): Errors {
   if (!form.dob) e.dob = 'Select your date of birth.';
   else if (new Date(form.dob) >= new Date()) e.dob = 'Date must be in the past.';
   if (!form.grade) e.grade = 'Select your grade.';
+  if (!form.section) e.section = 'Select your section.';
   if (form.guardianName.trim().length < 2) e.guardianName = 'Enter guardian name.';
   if (!/^[+\d][\d\s-]{6,}$/.test(form.guardianPhone.trim())) e.guardianPhone = 'Enter a valid phone number.';
   if (form.password.length < 8) e.password = 'Password must be at least 8 characters.';
@@ -42,7 +45,7 @@ function validate(form: FormData): Errors {
 export default function StudentRegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<FormData>({
-    fullName: '', email: '', phone: '', dob: '', grade: '',
+    fullName: '', email: '', phone: '', dob: '', grade: '', section: '',
     guardianName: '', guardianPhone: '', password: '', confirmPassword: '', terms: false,
   });
   const [errors, setErrors] = useState<Errors>({});
@@ -71,6 +74,7 @@ export default function StudentRegisterPage() {
         phone: form.phone,
         dateOfBirth: form.dob,
         grade: form.grade,
+        section: form.section,
         guardianName: form.guardianName,
         guardianPhone: form.guardianPhone,
       });
@@ -151,6 +155,15 @@ export default function StudentRegisterPage() {
                 {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
               </select>
               {errors.grade && <span className="form-error">{errors.grade}</span>}
+            </div>
+            <div className="reg-pro__field">
+              <select className="form-input reg-pro__input"
+                value={form.section} onChange={(e) => update('section', e.target.value)}
+                aria-label="Section">
+                <option value="">Section</option>
+                {SECTIONS.map((s) => <option key={s} value={s}>Section {s}</option>)}
+              </select>
+              {errors.section && <span className="form-error">{errors.section}</span>}
             </div>
             <div className="reg-pro__field">
               <input className="form-input reg-pro__input" placeholder="Guardian name"

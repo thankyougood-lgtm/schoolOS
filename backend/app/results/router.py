@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.auth.dependencies import DbDep, StudentUser
 from app.exams.access import to_iso
-from app.models import Exam, ExamAttempt, ExamStatus
+from app.models import AttemptStatus, Exam, ExamAttempt, ExamStatus
 
 router = APIRouter(prefix="/results", tags=["results"])
 
@@ -17,6 +17,7 @@ async def my_results(db: DbDep, user: StudentUser) -> dict[str, Any]:
         .join(Exam, Exam.id == ExamAttempt.exam_id)
         .where(
             ExamAttempt.student_id == user.id,
+            ExamAttempt.status != AttemptStatus.INVALIDATED.value,
             Exam.status.in_([ExamStatus.PUBLISHED.value, ExamStatus.ARCHIVED.value]),
         )
         .order_by(Exam.published_at.desc())

@@ -1,6 +1,9 @@
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 
@@ -14,3 +17,35 @@ def new_id() -> str:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def create_database_engine(database_url: str) -> AsyncEngine:
+    if not database_url.startswith("sqlite"):
+        return create_async_engine(database_url)
+
+    # SQLite allows one writer at a time. A deferred transaction that reads
+    # during auth and writes later fails immediately with "database is
+    # locked" when another request commits in between. Taking the write lock
+    # at BEGIN makes concurrent requests wait their turn instead of failing.
+    engine = create_async_engine(
+        database_url,
+        connect_args={"timeout": 30, "isolation_level": None},
+        pool_size=10,
+        max_overflow=20,
+        pool_timeout=30,
+    )
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def set_sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def begin_immediate(conn: Any) -> None:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+
+    return engine

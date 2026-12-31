@@ -562,3 +562,283 @@ async def test_answer_mutation_requires_mutation_id(
         body["mutation_id"] = bad_mutation
     response = await client.put(f"/attempts/{attempt_id}/answers/{question.id}", json=body)
     assert response.status_code == 400
+
+
+async def test_student_section_and_grade_targeting(client, session_factory) -> None:
+    teacher = await create_user(session_factory, Role.TEACHER)
+    course = await create_course(session_factory, teacher)
+    exam = await create_exam(
+        session_factory,
+        course,
+        status=ExamStatus.LIVE,
+        target_grades=["Grade 10"],
+        target_sections=["A", "C"],
+    )
+    await create_question(session_factory, exam)
+    target = await create_user(
+        session_factory, Role.STUDENT, grade="Grade 10", section="A"
+    )
+    wrong_section = await create_user(
+        session_factory, Role.STUDENT, grade="Grade 10", section="B"
+    )
+    wrong_grade = await create_user(
+        session_factory, Role.STUDENT, grade="Grade 11", section="A"
+    )
+
+    login(client, target)
+    available = await client.get("/attempts/available")
+    assert [e["id"] for e in available.json()] == [exam.id]
+    started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+    assert started.status_code == 201
+
+    for student in (wrong_section, wrong_grade):
+        login(client, student)
+        assert (await client.get("/attempts/available")).json() == []
+        blocked = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+        assert blocked.status_code == 403
+        assert blocked.json()["error"]["code"] == "forbidden"
+
+
+async def test_away_freezes_timer_until_reentry(client, session_factory, monkeypatch) -> None:
+    _teacher, exam, question = await _live_exam(
+        session_factory,
+        duration_minutes=10,
+        scheduled_end=datetime.now(UTC) + timedelta(hours=2),
+    )
+    student = await create_user(session_factory, Role.STUDENT, grade="Grade 10", section="A")
+    login(client, student)
+
+    clock = [datetime.now(UTC)]
+
+    def fake_utcnow() -> datetime:
+        return clock[0]
+
+    import app.attempts.router as attempts_router
+
+    monkeypatch.setattr(attempts_router, "utcnow", fake_utcnow)
+
+    started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+    attempt_id = started.json()["attempt_id"]
+    assert 590 <= started.json()["remaining_seconds"] <= 600
+
+    # One minute into the exam the student leaves; the timer stops.
+    clock[0] += timedelta(minutes=1)
+    away = await client.post(f"/attempts/{attempt_id}/away", json={"type": "visibility_hidden"})
+    assert away.json()["status"] == "reentry_required"
+
+    # Well past the original 10-minute deadline, the attempt is still waiting,
+    # not force-submitted.
+    clock[0] += timedelta(minutes=14)
+    locked = await client.get(f"/attempts/{attempt_id}")
+    assert locked.status_code == 409
+    assert locked.json()["error"]["code"] == "reentry_required"
+    async with session_factory() as session:
+        stored = await session.get(ExamAttempt, attempt_id)
+        assert stored.status == AttemptStatus.REENTRY_REQUIRED.value
+
+    resumed = await client.post(f"/attempts/{attempt_id}/reentry", json={"code": "REENTRY1"})
+    assert resumed.status_code == 200
+    body = resumed.json()
+    # 9 of the 10 minutes were left when the timer stopped.
+    assert 535 <= body["remaining_seconds"] <= 545
+
+    async with session_factory() as session:
+        stored = await session.get(ExamAttempt, attempt_id)
+        assert stored.status == AttemptStatus.IN_PROGRESS.value
+        assert stored.paused_seconds == 14 * 60
+
+    # The deadline moved by the paused time, so the answer is accepted.
+    saved = await client.put(
+        f"/attempts/{attempt_id}/answers/{question.id}",
+        json={"selected_option": 1, "mutation_id": "m1"},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["remaining_seconds"] > 500
+
+
+async def test_live_monitor_and_nullify_attempt(client, session_factory) -> None:
+    teacher, exam, _question = await _live_exam(session_factory)
+    other_teacher = await create_user(session_factory, Role.TEACHER)
+    student = await create_user(
+        session_factory, Role.STUDENT, grade="Grade 10", section="B"
+    )
+    login(client, student)
+    started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+    attempt_id = started.json()["attempt_id"]
+    await client.post(f"/attempts/{attempt_id}/away", json={"type": "blur"})
+
+    login(client, other_teacher)
+    assert (await client.get(f"/exams/{exam.id}/live-monitor")).status_code == 403
+    assert (
+        await client.post(f"/exams/{exam.id}/attempts/{attempt_id}/invalidate")
+    ).status_code == 403
+
+    login(client, teacher)
+    monitor = await client.get(f"/exams/{exam.id}/live-monitor")
+    assert monitor.status_code == 200
+    rows = monitor.json()["students"]
+    assert len(rows) == 1
+    assert rows[0]["status"] == "reentry_required"
+    assert rows[0]["grade"] == "Grade 10"
+    assert rows[0]["section"] == "B"
+    assert len(rows[0]["away_events"]) == 1
+
+    nullified = await client.post(f"/exams/{exam.id}/attempts/{attempt_id}/invalidate")
+    assert nullified.status_code == 200
+    assert nullified.json()["status"] == "invalidated"
+    assert nullified.json()["score"] == 0
+
+    async with session_factory() as session:
+        stored = await session.get(ExamAttempt, attempt_id)
+        assert stored.status == AttemptStatus.INVALIDATED.value
+        assert stored.score == 0
+        audit = await session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "attempt.invalidated")
+        )
+        assert audit is not None
+        assert audit.target_id == attempt_id
+
+    login(client, student)
+    blocked = await client.get(f"/attempts/{attempt_id}")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "attempt_invalidated"
+
+    # Nullified attempts are not force-submitted or scored when the exam ends.
+    super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
+    login(client, super_admin)
+    await client.post(f"/exams/{exam.id}/end")
+    async with session_factory() as session:
+        stored = await session.get(ExamAttempt, attempt_id)
+        assert stored.status == AttemptStatus.INVALIDATED.value
+        assert stored.score == 0
+
+
+async def test_away_when_exam_window_ends_is_force_submitted(
+    client, session_factory, monkeypatch
+) -> None:
+    now = datetime.now(UTC)
+    teacher, exam, question = await _live_exam(
+        session_factory,
+        duration_minutes=10,
+        scheduled_end=now + timedelta(minutes=5),
+    )
+    student = await create_user(session_factory, Role.STUDENT, grade="Grade 10", section="A")
+    login(client, student)
+
+    clock = [now]
+
+    def fake_utcnow() -> datetime:
+        return clock[0]
+
+    import app.attempts.router as attempts_router
+    import app.exams.router as exams_router
+
+    monkeypatch.setattr(attempts_router, "utcnow", fake_utcnow)
+    monkeypatch.setattr(exams_router, "utcnow", fake_utcnow)
+
+    started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+    attempt_id = started.json()["attempt_id"]
+    await client.put(
+        f"/attempts/{attempt_id}/answers/{question.id}",
+        json={"selected_option": 1, "mutation_id": "m1"},
+    )
+    clock[0] += timedelta(minutes=1)
+    await client.post(f"/attempts/{attempt_id}/away", json={"type": "blur"})
+
+    # The window closes while the student is still away. The frozen personal
+    # timer must not keep the attempt alive past the window.
+    clock[0] = now + timedelta(minutes=6)
+    async with session_factory() as session:
+        stored = await session.get(ExamAttempt, attempt_id)
+        stored.reentry_locked_until = now + timedelta(minutes=30)
+        await session.commit()
+
+    login(client, teacher)
+    monitor = await client.get(f"/exams/{exam.id}/live-monitor")
+    assert monitor.status_code == 200
+    row = monitor.json()["students"][0]
+    assert row["status"] == "reentry_required"
+    assert row["remaining_seconds"] == 0
+
+    login(client, student)
+    # Window over beats the rate-limit lock: the attempt is settled, not stuck.
+    reentry = await client.post(f"/attempts/{attempt_id}/reentry", json={"code": "REENTRY1"})
+    assert reentry.status_code == 409
+    assert reentry.json()["error"]["code"] == "exam_ended"
+
+    async with session_factory() as session:
+        stored = await session.get(ExamAttempt, attempt_id)
+        assert stored.status == AttemptStatus.FORCE_SUBMITTED.value
+        assert stored.submitted_at is not None
+        assert stored.score == 5
+
+    again = await client.get(f"/attempts/{attempt_id}")
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "exam_ended"
+
+
+async def test_nullify_while_away_blocks_reentry_and_hides_result(
+    client, session_factory
+) -> None:
+    teacher, exam, question = await _live_exam(session_factory)
+    student = await create_user(session_factory, Role.STUDENT, grade="Grade 10", section="A")
+    login(client, student)
+    started = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+    attempt_id = started.json()["attempt_id"]
+    await client.put(
+        f"/attempts/{attempt_id}/answers/{question.id}",
+        json={"selected_option": 1, "mutation_id": "m1"},
+    )
+    await client.post(f"/attempts/{attempt_id}/away", json={"type": "blur"})
+
+    login(client, teacher)
+    nullified = await client.post(f"/exams/{exam.id}/attempts/{attempt_id}/invalidate")
+    assert nullified.status_code == 200
+    assert nullified.json()["status"] == "invalidated"
+    # Nullifying again is safe and does not write a second audit event.
+    assert (
+        await client.post(f"/exams/{exam.id}/attempts/{attempt_id}/invalidate")
+    ).status_code == 200
+
+    async with session_factory() as session:
+        audits = list(
+            await session.scalars(
+                select(AuditEvent).where(AuditEvent.action == "attempt.invalidated")
+            )
+        )
+        assert len(audits) == 1
+
+    login(client, student)
+    # Re-entry with the correct code must not resume a nullified attempt.
+    reentry = await client.post(f"/attempts/{attempt_id}/reentry", json={"code": "REENTRY1"})
+    assert reentry.status_code == 409
+    assert reentry.json()["error"]["code"] == "attempt_invalidated"
+    away = await client.post(f"/attempts/{attempt_id}/away", json={"type": "blur"})
+    assert away.status_code == 409
+    assert away.json()["error"]["code"] == "attempt_invalidated"
+    restart = await client.post(f"/attempts/start/{exam.id}", json={"exam_code": "EXAMCODE"})
+    assert restart.status_code == 409
+    assert restart.json()["error"]["code"] == "attempt_invalidated"
+
+    # Finish the exam, publish results, and confirm the nullified attempt is
+    # not shown to the student but is visible to the teacher as invalidated.
+    super_admin = await create_user(session_factory, Role.SUPER_ADMIN)
+    login(client, super_admin)
+    await client.post(f"/exams/{exam.id}/end")
+    login(client, teacher)
+    assert (await client.post(f"/exams/{exam.id}/review")).status_code == 200
+    assert (await client.post(f"/exams/{exam.id}/publish")).status_code == 200
+
+    login(client, student)
+    results = (await client.get("/results")).json()["results"]
+    assert results == []
+    # After the exam ends, re-entry still reports the nullified attempt.
+    ended_reentry = await client.post(f"/attempts/{attempt_id}/reentry", json={"code": "REENTRY1"})
+    assert ended_reentry.status_code == 409
+    assert ended_reentry.json()["error"]["code"] == "attempt_invalidated"
+
+    login(client, teacher)
+    rows = (await client.get(f"/exams/{exam.id}/results")).json()["attempts"]
+    assert len(rows) == 1
+    assert rows[0]["status"] == "invalidated"
+    assert rows[0]["score"] == 0

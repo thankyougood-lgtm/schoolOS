@@ -13,10 +13,11 @@ async def _register(
     password: str = PASSWORD,
     role: str = "student",
 ):
-    return await client.post(
-        "/auth/register",
-        json={"email": email, "password": password, "role": role},
-    )
+    payload: dict[str, str] = {"email": email, "password": password, "role": role}
+    if role == "student":
+        payload["grade"] = "Grade 10"
+        payload["section"] = "A"
+    return await client.post("/auth/register", json=payload)
 
 
 async def _login(client: AsyncClient, email: str = "ada@example.com", password: str = PASSWORD):
@@ -59,6 +60,7 @@ async def test_register_saves_student_profile_fields(
             "phone": "+251911000000",
             "date_of_birth": "2008-05-12",
             "grade": "Grade 10",
+            "section": "B",
             "guardian_name": "Mary Lovelace",
             "guardian_phone": "+251911000001",
         },
@@ -68,6 +70,7 @@ async def test_register_saves_student_profile_fields(
     body = response.json()
     assert body["date_of_birth"] == "2008-05-12"
     assert body["grade"] == "Grade 10"
+    assert body["section"] == "B"
     assert body["guardian_name"] == "Mary Lovelace"
     assert body["guardian_phone"] == "+251911000001"
 
@@ -76,8 +79,42 @@ async def test_register_saves_student_profile_fields(
     assert stored is not None
     assert stored.date_of_birth.isoformat() == "2008-05-12"
     assert stored.grade == "Grade 10"
+    assert stored.section == "B"
     assert stored.guardian_name == "Mary Lovelace"
     assert stored.guardian_phone == "+251911000001"
+
+
+async def test_register_requires_valid_student_grade_and_section(client: AsyncClient) -> None:
+    missing = await client.post(
+        "/auth/register",
+        json={"email": "ada@example.com", "password": PASSWORD, "role": "student"},
+    )
+    assert missing.status_code == 400
+    assert missing.json()["error"]["code"] == "validation_error"
+
+    bad_grade = await client.post(
+        "/auth/register",
+        json={
+            "email": "ada@example.com",
+            "password": PASSWORD,
+            "role": "student",
+            "grade": "Grade 8",
+            "section": "A",
+        },
+    )
+    assert bad_grade.status_code == 400
+
+    bad_section = await client.post(
+        "/auth/register",
+        json={
+            "email": "ada@example.com",
+            "password": PASSWORD,
+            "role": "student",
+            "grade": "Grade 10",
+            "section": "Z",
+        },
+    )
+    assert bad_section.status_code == 400
 
 
 async def test_register_saves_teacher_father_name(
@@ -114,11 +151,13 @@ async def test_register_ignores_fields_for_other_roles(
             "role": "teacher",
             "father_name": "John Teacher",
             "grade": "Grade 10",
+            "section": "A",
             "guardian_name": "Mary Guardian",
         },
     )
     assert teacher.status_code == 201
     assert teacher.json()["grade"] == ""
+    assert teacher.json()["section"] == ""
     assert teacher.json()["guardian_name"] == ""
 
     student = await client.post(
@@ -128,6 +167,7 @@ async def test_register_ignores_fields_for_other_roles(
             "password": PASSWORD,
             "role": "student",
             "grade": "Grade 9",
+            "section": "A",
             "father_name": "John Teacher",
         },
     )
@@ -150,6 +190,8 @@ async def test_register_rejects_future_date_of_birth(client: AsyncClient) -> Non
             "email": "ada@example.com",
             "password": PASSWORD,
             "role": "student",
+            "grade": "Grade 10",
+            "section": "A",
             "date_of_birth": "2999-01-01",
         },
     )

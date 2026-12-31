@@ -37,6 +37,8 @@ async def create_user(
     role: Role,
     email: str | None = None,
     status: UserStatus = UserStatus.ACTIVE,
+    grade: str = "",
+    section: str = "",
 ) -> User:
     email = email or f"{role.value}-{new_id()[:8]}@example.com"
     user = User(
@@ -45,6 +47,8 @@ async def create_user(
         password_hash="",
         role=role.value,
         status=status.value,
+        grade=grade,
+        section=section,
     )
     async with session_factory() as session:
         session.add(user)
@@ -75,6 +79,8 @@ async def create_exam(
     exam_code: str | None = "EXAMCODE",
     reentry_code: str | None = "REENTRY1",
     title: str = "Exam",
+    target_grades: list[str] | None = None,
+    target_sections: list[str] | None = None,
 ) -> Exam:
     now = datetime.now(UTC)
     exam = Exam(
@@ -88,6 +94,8 @@ async def create_exam(
         exam_code_hash=hash_code(exam_code) if exam_code else None,
         reentry_code_hash=hash_code(reentry_code) if reentry_code else None,
         time_extension_seconds=0,
+        target_grades=target_grades or [],
+        target_sections=target_sections or [],
     )
     async with session_factory() as session:
         session.add(exam)

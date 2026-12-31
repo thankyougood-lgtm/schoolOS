@@ -15,6 +15,8 @@ interface ApiExam {
 interface AttemptRow {
   attempt_id: string;
   student_email: string;
+  student_grade: string;
+  student_section: string;
   score: number;
   status: string;
   submitted_at: string | null;
@@ -235,6 +237,8 @@ export default function StudentsResultSection() {
                       <thead>
                         <tr>
                           <th>Student</th>
+                          <th>Grade</th>
+                          <th>Section</th>
                           <th>Score</th>
                           <th>Status</th>
                           <th>Away</th>
@@ -247,6 +251,8 @@ export default function StudentsResultSection() {
                         {results.attempts.map((a) => (
                           <tr key={a.attempt_id}>
                             <td>{a.student_email}</td>
+                            <td>{a.student_grade || '—'}</td>
+                            <td>{a.student_section || '—'}</td>
                             <td>{a.score}{a.regraded ? ' (re-graded)' : ''}</td>
                             <td>{a.status}</td>
                             <td>{a.away_events}</td>

@@ -19,6 +19,8 @@ interface ApiExam {
   status: string;
   time_extension_seconds: number;
   published_at: string | null;
+  target_grades: string[];
+  target_sections: string[];
 }
 
 interface ApiQuestion {
@@ -197,6 +199,7 @@ export default function ExamBankSection() {
                   <th>Title</th>
                   <th>Status</th>
                   <th>Duration</th>
+                  <th>Who takes it</th>
                   <th>Schedule</th>
                   <th></th>
                 </tr>
@@ -210,6 +213,11 @@ export default function ExamBankSection() {
                         <span className={`ee-badge ee-badge--${ex.status}`}>{ex.status}</span>
                       </td>
                       <td>{ex.duration_minutes} min</td>
+                      <td style={{ fontSize: 12 }}>
+                        {ex.target_grades.length > 0 || ex.target_sections.length > 0
+                          ? `${ex.target_grades.join(', ') || 'All grades'} · ${ex.target_sections.length > 0 ? ex.target_sections.map((s) => `Section ${s}`).join(', ') : 'All sections'}`
+                          : 'All students'}
+                      </td>
                       <td style={{ fontSize: 12 }}>
                         {ex.scheduled_start ? (
                           <>
@@ -264,7 +272,7 @@ export default function ExamBankSection() {
                     </tr>
                     {viewingId === ex.id && (
                       <tr>
-                        <td colSpan={5}>
+                        <td colSpan={6}>
                           {!questions[ex.id] ? (
                             <div className="ee-note">Loading questions…</div>
                           ) : questions[ex.id].length === 0 ? (

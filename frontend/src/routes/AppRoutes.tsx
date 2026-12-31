@@ -10,6 +10,7 @@ import DisputeSection from '../pages/student-portal/DisputeSection';
 import ExamBankSection from '../pages/student-portal/ExamBankSection';
 import ExamEntryPage from '../pages/ExamEntryPage';
 import CreateExamSection from '../pages/exam-entry/CreateExamSection';
+import LiveExamSection from '../pages/exam-entry/LiveExamSection';
 import ExamBankSectionTeacher from '../pages/exam-entry/ExamBankSection';
 import StudentsResultSection from '../pages/exam-entry/StudentsResultSection';
 import SuperAdminPage from '../pages/SuperAdminPage';
@@ -74,6 +75,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="create" replace />} />
         <Route path="create" element={<CreateExamSection />} />
         <Route path="bank" element={<ExamBankSectionTeacher />} />
+        <Route path="live" element={<LiveExamSection />} />
         <Route path="result" element={<StudentsResultSection />} />
       </Route>
 

@@ -123,6 +123,9 @@ export default function OnlineExamSection() {
   const [reentryError, setReentryError] = useState<string | null>(null);
   const [reentryBusy, setReentryBusy] = useState(false);
   const [reentryAttemptId, setReentryAttemptId] = useState<string | null>(null);
+  const [endedMessage, setEndedMessage] = useState(
+    'This exam has ended. Your attempt was submitted.',
+  );
 
   const lapsedRef = useRef(false);
   const activePhaseRef = useRef<Phase>('list');
@@ -177,6 +180,12 @@ export default function OnlineExamSection() {
         } else if (code === 'exam_ended') {
           clearActiveAttempt();
           setAttempt(null);
+          setEndedMessage('This exam has ended. Your attempt was submitted.');
+          setPhase('ended');
+        } else if (code === 'attempt_invalidated') {
+          clearActiveAttempt();
+          setAttempt(null);
+          setEndedMessage('Your attempt was nullified by your teacher.');
           setPhase('ended');
         } else {
           clearActiveAttempt();
@@ -394,6 +403,14 @@ export default function OnlineExamSection() {
       if (ec === 'exam_ended') {
         clearActiveAttempt();
         setAttempt(null);
+        setEndedMessage('This exam has ended. Your attempt was submitted.');
+        setPhase('ended');
+        return;
+      }
+      if (ec === 'attempt_invalidated') {
+        clearActiveAttempt();
+        setAttempt(null);
+        setEndedMessage('Your attempt was nullified by your teacher.');
         setPhase('ended');
         return;
       }
@@ -436,6 +453,12 @@ export default function OnlineExamSection() {
       } else if (ec === 'exam_ended') {
         clearActiveAttempt();
         setAttempt(null);
+        setEndedMessage('This exam has ended. Your attempt was submitted.');
+        setPhase('ended');
+      } else if (ec === 'attempt_invalidated') {
+        clearActiveAttempt();
+        setAttempt(null);
+        setEndedMessage('Your attempt was nullified by your teacher.');
         setPhase('ended');
       } else {
         submittingRef.current = false;
@@ -473,6 +496,12 @@ export default function OnlineExamSection() {
       } else if (ec === 'exam_ended') {
         clearActiveAttempt();
         setAttempt(null);
+        setEndedMessage('This exam has ended. Your attempt was submitted.');
+        setPhase('ended');
+      } else if (ec === 'attempt_invalidated') {
+        clearActiveAttempt();
+        setAttempt(null);
+        setEndedMessage('Your attempt was nullified by your teacher.');
         setPhase('ended');
       } else {
         setReentryError(errorText(err));
@@ -496,8 +525,9 @@ export default function OnlineExamSection() {
         </div>
         <Card>
           <p style={{ marginTop: 0 }}>
-            You left the exam page. Your attempt is locked. Ask your teacher or
-            SuperAdmin for the <strong>re-entry code</strong> to continue.
+            You left the exam page. Your attempt is locked and your timer is
+            paused until you resume. Ask your teacher or SuperAdmin for the{' '}
+            <strong>re-entry code</strong> to continue.
           </p>
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
             The exam code you used to start will not work here.
@@ -676,7 +706,7 @@ export default function OnlineExamSection() {
       <div className="sp-section">
         <div className="sp-section-head"><h2>Online Exam</h2></div>
         <Card>
-          <p style={{ marginTop: 0 }}>This exam has ended. Your attempt was submitted.</p>
+          <p style={{ marginTop: 0 }}>{endedMessage}</p>
           <Button
             size="sm"
             onClick={() => {

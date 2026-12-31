@@ -11,7 +11,13 @@ OLD_PASSWORD = "old-password-123"
 async def _register_student(client, email: str = "student@example.com") -> dict:
     response = await client.post(
         "/auth/register",
-        json={"email": email, "password": OLD_PASSWORD, "role": "student"},
+        json={
+            "email": email,
+            "password": OLD_PASSWORD,
+            "role": "student",
+            "grade": "Grade 10",
+            "section": "A",
+        },
     )
     assert response.status_code == 201
     return response.json()
