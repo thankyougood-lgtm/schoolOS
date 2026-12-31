@@ -58,6 +58,7 @@ export default function TeacherRegisterPage() {
         role: 'teacher',
         fullName: form.fullName,
         phone: form.phone,
+        fatherName: form.fatherName,
       });
       setDone(true);
     } catch (err) {

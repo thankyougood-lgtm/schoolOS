@@ -150,6 +150,11 @@ export interface RegisterAccountInput {
   role: Role;
   fullName?: string;
   phone?: string;
+  dateOfBirth?: string;
+  grade?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  fatherName?: string;
 }
 
 export async function registerAccount({
@@ -158,6 +163,11 @@ export async function registerAccount({
   role,
   fullName = '',
   phone = '',
+  dateOfBirth = '',
+  grade = '',
+  guardianName = '',
+  guardianPhone = '',
+  fatherName = '',
 }: RegisterAccountInput): Promise<User> {
   const response = await fetch(`${API_BASE}/auth/register`, {
     method: 'POST',
@@ -168,6 +178,11 @@ export async function registerAccount({
       role: roleToApi(role),
       full_name: fullName.trim(),
       phone: phone.trim(),
+      date_of_birth: dateOfBirth || null,
+      grade: grade.trim(),
+      guardian_name: guardianName.trim(),
+      guardian_phone: guardianPhone.trim(),
+      father_name: fatherName.trim(),
     }),
   });
   if (!response.ok) throw await parseError(response);

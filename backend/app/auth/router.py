@@ -106,6 +106,18 @@ async def register(body: RegisterRequest, db: DbDep, settings: SettingsDep) -> U
         raise AppError(409, "email_taken", "An account with that email already exists")
 
     initial_status = await _initial_status(db, body.role)
+    # Only keep the profile fields that belong to the selected role.
+    profile: dict[str, object] = {}
+    if body.role is Role.STUDENT:
+        profile = {
+            "date_of_birth": body.date_of_birth,
+            "grade": body.grade.strip(),
+            "guardian_name": body.guardian_name.strip(),
+            "guardian_phone": body.guardian_phone.strip(),
+        }
+    elif body.role is Role.TEACHER:
+        profile = {"father_name": body.father_name.strip()}
+
     user = User(
         email=email,
         full_name=body.full_name.strip(),
@@ -113,6 +125,7 @@ async def register(body: RegisterRequest, db: DbDep, settings: SettingsDep) -> U
         password_hash=hash_password(body.password),
         role=body.role.value,
         status=initial_status.value,
+        **profile,
     )
     db.add(user)
     try:

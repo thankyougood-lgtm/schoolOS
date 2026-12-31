@@ -69,6 +69,10 @@ export default function StudentRegisterPage() {
         role: 'student',
         fullName: form.fullName,
         phone: form.phone,
+        dateOfBirth: form.dob,
+        grade: form.grade,
+        guardianName: form.guardianName,
+        guardianPhone: form.guardianPhone,
       });
       setDone(true);
     } catch (err) {

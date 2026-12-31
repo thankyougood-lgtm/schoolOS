@@ -50,6 +50,11 @@ export async function registerUser(input: {
   role: Role;
   fullName?: string;
   phone?: string;
+  dateOfBirth?: string;
+  grade?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  fatherName?: string;
 }): Promise<User> {
   return registerAccount(input);
 }

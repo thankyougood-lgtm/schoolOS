@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -12,6 +12,11 @@ class UserResponse(BaseModel):
     email: EmailStr
     full_name: str = ""
     phone: str = ""
+    date_of_birth: date | None = None
+    grade: str = ""
+    guardian_name: str = ""
+    guardian_phone: str = ""
+    father_name: str = ""
     role: Role
     status: UserStatus
     created_at: datetime
@@ -24,6 +29,18 @@ class RegisterRequest(BaseModel):
     role: Role
     full_name: str = Field(default="", max_length=160)
     phone: str = Field(default="", max_length=32)
+    date_of_birth: date | None = None
+    grade: str = Field(default="", max_length=32)
+    guardian_name: str = Field(default="", max_length=160)
+    guardian_phone: str = Field(default="", max_length=32)
+    father_name: str = Field(default="", max_length=160)
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def dob_in_past(cls, value: date | None) -> date | None:
+        if value is not None and value >= date.today():
+            raise ValueError("date_of_birth must be in the past")
+        return value
 
 
 class AdminUserCreate(BaseModel):

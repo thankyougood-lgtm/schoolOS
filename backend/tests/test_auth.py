@@ -45,6 +45,119 @@ async def test_register_creates_active_student(
     assert stored.password_hash.startswith("scrypt$")
 
 
+async def test_register_saves_student_profile_fields(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await client.post(
+        "/auth/register",
+        json={
+            "email": "ada@example.com",
+            "password": PASSWORD,
+            "role": "student",
+            "full_name": "Ada Lovelace",
+            "phone": "+251911000000",
+            "date_of_birth": "2008-05-12",
+            "grade": "Grade 10",
+            "guardian_name": "Mary Lovelace",
+            "guardian_phone": "+251911000001",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["date_of_birth"] == "2008-05-12"
+    assert body["grade"] == "Grade 10"
+    assert body["guardian_name"] == "Mary Lovelace"
+    assert body["guardian_phone"] == "+251911000001"
+
+    async with session_factory() as session:
+        stored = await session.scalar(select(User))
+    assert stored is not None
+    assert stored.date_of_birth.isoformat() == "2008-05-12"
+    assert stored.grade == "Grade 10"
+    assert stored.guardian_name == "Mary Lovelace"
+    assert stored.guardian_phone == "+251911000001"
+
+
+async def test_register_saves_teacher_father_name(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    response = await client.post(
+        "/auth/register",
+        json={
+            "email": "t@example.com",
+            "password": PASSWORD,
+            "role": "teacher",
+            "father_name": "John Teacher",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["father_name"] == "John Teacher"
+    async with session_factory() as session:
+        stored = await session.scalar(select(User))
+    assert stored is not None
+    assert stored.father_name == "John Teacher"
+
+
+async def test_register_ignores_fields_for_other_roles(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    teacher = await client.post(
+        "/auth/register",
+        json={
+            "email": "t@example.com",
+            "password": PASSWORD,
+            "role": "teacher",
+            "father_name": "John Teacher",
+            "grade": "Grade 10",
+            "guardian_name": "Mary Guardian",
+        },
+    )
+    assert teacher.status_code == 201
+    assert teacher.json()["grade"] == ""
+    assert teacher.json()["guardian_name"] == ""
+
+    student = await client.post(
+        "/auth/register",
+        json={
+            "email": "s@example.com",
+            "password": PASSWORD,
+            "role": "student",
+            "grade": "Grade 9",
+            "father_name": "John Teacher",
+        },
+    )
+    assert student.status_code == 201
+    assert student.json()["father_name"] == ""
+
+    async with session_factory() as session:
+        users = {u.email: u for u in await session.scalars(select(User))}
+    assert users["t@example.com"].grade == ""
+    assert users["t@example.com"].guardian_name == ""
+    assert users["t@example.com"].father_name == "John Teacher"
+    assert users["s@example.com"].grade == "Grade 9"
+    assert users["s@example.com"].father_name == ""
+
+
+async def test_register_rejects_future_date_of_birth(client: AsyncClient) -> None:
+    response = await client.post(
+        "/auth/register",
+        json={
+            "email": "ada@example.com",
+            "password": PASSWORD,
+            "role": "student",
+            "date_of_birth": "2999-01-01",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+
+
 async def test_register_creates_pending_teacher(client: AsyncClient) -> None:
     response = await _register(client, role="teacher")
 

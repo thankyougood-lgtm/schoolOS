@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -55,6 +56,11 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
     full_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    grade: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    guardian_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    guardian_phone: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    father_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     role: Mapped[str] = mapped_column(String(32), nullable=False, default=Role.STUDENT.value)
     status: Mapped[str] = mapped_column(
