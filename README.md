@@ -107,9 +107,14 @@ build on every push and pull request. On `main`, after those jobs pass, a `migra
 job runs `alembic upgrade head` against `DATABASE_URL_UNPOOLED` (direct Neon URL).
 Add the GitHub Actions secret `DATABASE_URL_UNPOOLED` before pushing.
 
-Both Render services use `autoDeployTrigger: checksPass`. Render deploys them after
-the GitHub checks pass, so migrations run before new code is live. Migrations are
-not run on app boot.
+Both Render services use `autoDeployTrigger: checksPass`, but the Render GitHub App
+is not connected to the repository, so Render does not receive push events. The
+`deploy` job in CI starts both deploys with the Render API after tests and
+migrations pass, wait for them to go live, and fail if a deploy fails. Add the
+GitHub Actions secret `RENDER_API_KEY` (a Render API key with write access)
+before pushing to `main`. If the Render GitHub App is connected to the repo later,
+remove the `deploy` job to avoid two deploys for each push. Migrations are not run
+on app boot.
 
 ### 5. Cold starts
 

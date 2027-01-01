@@ -64,8 +64,7 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
-  # Runs only on main, after all checks pass. Render auto-deploys both services
-  # after CI checks pass (autoDeployTrigger: checksPass in render.yaml).
+  # Runs only on main, after all checks pass.
   migrate:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [backend, frontend]
@@ -93,3 +92,110 @@ jobs:
             exit 1
           fi
           uv run alembic upgrade head
+
+  # Render is not connected to this repo with a GitHub App, so pushes do not
+  # start a Render auto-deploy. Start both deploys here with the Render API,
+  # after tests and migrations pass. Add the GitHub Actions secret
+  # RENDER_API_KEY (a Render API key) before pushing.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [migrate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      COMMIT_SHA: ${{ github.sha }}
+      API_SERVICE_ID: srv-dcr6enuc6qcc738l0vc0
+      WEB_SERVICE_ID: srv-dcr6enuc6qcc738l0vcg
+    steps:
+      - name: Check Render API key
+        id: key
+        run: |
+          if [ -z "$RENDER_API_KEY" ]; then
+            echo "::warning::RENDER_API_KEY secret is not set. Skipping Render deploys. Add a Render API key to GitHub Actions secrets."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy both services and wait until live
+        if: steps.key.outputs.present == 'true'
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.request
+
+          key = os.environ["RENDER_API_KEY"]
+          sha = os.environ["COMMIT_SHA"]
+          services = {
+              "api": os.environ["API_SERVICE_ID"],
+              "web": os.environ["WEB_SERVICE_ID"],
+          }
+          base = "https://api.render.com/v1"
+
+          def api(method, path, data=None):
+              request = urllib.request.Request(
+                  base + path,
+                  data=json.dumps(data).encode() if data is not None else None,
+                  headers={
+                      "Authorization": f"Bearer {key}",
+                      "Content-Type": "application/json",
+                  },
+                  method=method,
+              )
+              for _ in range(5):
+                  try:
+                      with urllib.request.urlopen(request) as response:
+                          body = response.read().decode()
+                      return json.loads(body) if body else None
+                  except urllib.error.HTTPError as error:
+                      if error.code != 429:
+                          raise
+                      time.sleep(10)
+              raise RuntimeError("Render API kept returning 429")
+
+          def timestamp(value):
+              return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+          start = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=10)
+          for name, service_id in services.items():
+              api("POST", f"/services/{service_id}/deploys", {"commitId": sha})
+              print(f"Started Render deploy for {name} ({service_id}) at {sha[:7]}")
+
+          pending = dict(services)
+          deadline = time.time() + 15 * 60
+          failed = {
+              "build_failed",
+              "update_failed",
+              "pre_deploy_failed",
+              "canceled",
+              "deactivated",
+          }
+          while pending:
+              if time.time() > deadline:
+                  raise SystemExit(f"Deploys did not go live in time: {pending}")
+              time.sleep(15)
+              for name, service_id in list(pending.items()):
+                  rows = api("GET", f"/services/{service_id}/deploys?limit=5")
+                  deploys = [
+                      row["deploy"]
+                      for row in rows
+                      if row["deploy"].get("commit")
+                      and row["deploy"]["commit"]["id"] == sha
+                      and timestamp(row["deploy"]["createdAt"]) >= start
+                  ]
+                  if not deploys:
+                      print(f"{name}: waiting for the new deploy to appear")
+                      continue
+                  deploy = deploys[0]
+                  status = deploy["status"]
+                  print(f"{name}: {deploy['id']} {status}")
+                  if status == "live":
+                      del pending[name]
+                  elif status in failed:
+                      raise SystemExit(f"{name} deploy {deploy['id']} ended with {status}")
+          print("Both services are live")
+          PY
