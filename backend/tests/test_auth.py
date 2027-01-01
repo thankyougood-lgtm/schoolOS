@@ -307,6 +307,16 @@ async def test_login_rejects_wrong_password(client: AsyncClient) -> None:
     assert response.json()["error"]["code"] == "unauthorized"
 
 
+async def test_login_is_rate_limited_after_repeated_failures(client: AsyncClient) -> None:
+    await _register(client)
+    for _ in range(10):
+        assert (await _login(client, password="wrong-password")).status_code == 401
+
+    blocked = await _login(client)
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_attempts"
+
+
 async def test_login_blocks_pending_teacher(client: AsyncClient) -> None:
     await _register(client, role="teacher")
     response = await _login(client)

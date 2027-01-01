@@ -1,4 +1,6 @@
-from fastapi import APIRouter, status
+import time
+
+from fastapi import APIRouter, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -138,13 +140,41 @@ async def register(body: RegisterRequest, db: DbDep, settings: SettingsDep) -> U
     return user
 
 
+def _login_limiter(request: Request) -> dict[tuple[str, str], list[float]]:
+    limiter = getattr(request.app.state, "login_failures", None)
+    if limiter is None:
+        limiter = {}
+        request.app.state.login_failures = limiter
+    return limiter
+
+
 @router.post("/login", response_model=TokenResponse)
-async def login(body: LoginRequest, db: DbDep, settings: SettingsDep) -> TokenResponse:
+async def login(
+    body: LoginRequest,
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+) -> TokenResponse:
     email = str(body.email).strip().lower()
+    client = request.client.host if request.client else "unknown"
+    key = (client, email)
+    limiter = _login_limiter(request)
+    window_start = time.monotonic() - settings.login_lock_minutes * 60
+    recent = [stamp for stamp in limiter.get(key, []) if stamp > window_start]
+    if len(recent) >= settings.login_max_failures:
+        limiter[key] = recent
+        raise AppError(
+            429,
+            "too_many_attempts",
+            "Too many failed sign-in attempts. Try again later.",
+        )
+
     user = await db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(body.password, user.password_hash):
+        limiter[key] = [*recent, time.monotonic()]
         raise AppError(401, "unauthorized", "Invalid email or password")
 
+    limiter.pop(key, None)
     _ensure_login_allowed(user)
     return _token_pair(user, settings)
 

@@ -200,6 +200,26 @@ async def test_platform_code_lock_and_unlock(
         assert all("PLAT1234" not in str(e.metadata_) for e in events)
 
 
+async def test_locked_platform_keeps_cors_preflight_working(
+    client, session_factory
+) -> None:
+    system_admin = await create_user(session_factory, Role.SYSTEM_ADMIN)
+    login(client, system_admin)
+    await client.post("/admin/platform/lock")
+
+    preflight = await client.options(
+        "/auth/login",
+        headers={
+            "Origin": "http://localhost:3001",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "http://localhost:3001"
+
+
 async def test_platform_unlock_requires_code_and_lock_state(
     client, session_factory
 ) -> None:

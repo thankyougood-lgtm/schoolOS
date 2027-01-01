@@ -16,7 +16,8 @@ from app.practice.router import router as practice_router
 from app.results.router import router as results_router
 from app.verification.router import router as verification_router
 
-UNLOCK_EXEMPT_PREFIXES = ("/health", "/admin/platform")
+UNLOCK_EXEMPT_PREFIXES = ("/health", "/admin/platform", "/docs", "/redoc", "/openapi.json")
+MAX_BODY_BYTES = 1_000_000
 
 
 def create_app(
@@ -60,6 +61,11 @@ def create_app(
         response.headers.setdefault(
             "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
         )
+        response.headers.setdefault(
+            "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+        )
+        if request.url.path.startswith(("/auth/", "/admin/")):
+            response.headers.setdefault("Cache-Control", "no-store")
         if is_production:
             response.headers.setdefault(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
@@ -69,7 +75,9 @@ def create_app(
     @app.middleware("http")
     async def platform_lock_middleware(request, call_next):  # type: ignore[no-untyped-def]
         path = request.url.path
-        if any(
+        # CORS preflight must not be blocked, or browsers report a network
+        # error instead of the 423 JSON body while the platform is locked.
+        if request.method == "OPTIONS" or any(
             path == prefix or path.startswith(prefix + "/") for prefix in UNLOCK_EXEMPT_PREFIXES
         ):
             return await call_next(request)
@@ -78,6 +86,18 @@ def create_app(
             locked = bool(state.locked) if state else False
         if locked:
             return error_response(423, "platform_locked", "The platform is locked")
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def body_size_middleware(request, call_next):  # type: ignore[no-untyped-def]
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            try:
+                too_large = int(declared) > MAX_BODY_BYTES
+            except ValueError:
+                too_large = True
+            if too_large:
+                return error_response(413, "payload_too_large", "Request body is too large")
         return await call_next(request)
 
     app.include_router(auth_router)

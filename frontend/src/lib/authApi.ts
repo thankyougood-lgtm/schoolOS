@@ -129,7 +129,9 @@ async function request<T>(path: string, init: RequestInit, retry = true): Promis
   return (await response.json()) as T;
 }
 
-async function refreshSession(): Promise<boolean> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function doRefresh(): Promise<boolean> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return false;
   const response = await trackedFetch(`${API_BASE}/auth/refresh`, {
@@ -143,6 +145,16 @@ async function refreshSession(): Promise<boolean> {
   }
   storeTokens((await response.json()) as TokenResponse);
   return true;
+}
+
+/** One refresh at a time so parallel 401 responses do not race each other. */
+async function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = doRefresh().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
 }
 
 export async function loginWithPassword(email: string, password: string): Promise<User> {

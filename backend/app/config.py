@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_seconds: int = 604800
     password_min_length: int = 8
+    # Failed password logins allowed per client and email inside the window.
+    login_max_failures: int = 10
+    login_lock_minutes: int = 15
 
     # Browser origins allowed to call the API. The client sends JWTs in the
     # Authorization header, so credentials (cookies) stay disabled.
